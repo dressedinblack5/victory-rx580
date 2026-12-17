@@ -2898,7 +2898,7 @@ thread_local! {
     pub(super) static THREAD_MAX_WAVE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 pub(super) use THREAD_MAX_WAVE as TEST_HOST_WAVE;
 
 /// Override the detected wave width for the current translation worker.

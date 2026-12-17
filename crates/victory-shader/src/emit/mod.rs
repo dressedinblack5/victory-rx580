@@ -107,6 +107,10 @@ mod probe_tests;
 mod size_tests;
 #[cfg(all(test, windows))]
 mod valu_tests;
+#[cfg(all(test, not(windows)))]
+mod valu_tests {
+    pub(super) static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+}
 #[cfg(all(test, windows))]
 mod waterfall_tests;
 #[cfg(all(test, windows))]
@@ -116,6 +120,8 @@ mod wave;
 use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};
 use crate::{ShaderError, io, ir, resource, structure};
+use lru::LruCache;
+use std::sync::Mutex;
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
@@ -403,7 +409,27 @@ pub mod rdna {
     pub const MED3: u32 = 4;
     /// `v_fract_f32`: the host's Frc as it is.
     pub const FRACT: u32 = 8;
-    pub const ALL: u32 = 15;
+    /// `v_mad_f32` / `v_fma_f32`: fused multiply-add as single instruction.
+    /// Requires checking operand constraints (no inf/nan unless LEGACY also set).
+    pub const MAD_FMA: u32 = 16;
+    /// `v_rcp_f32`: fast reciprocal approximation (12-bit) + refinement.
+    /// Single instruction vs 3-5 for emulated reciprocal.
+    pub const RCP: u32 = 32;
+    /// `v_rsq_f32`: fast reciprocal square root.
+    pub const RSQ: u32 = 64;
+    /// `v_bfi_b32` / `v_bfe_u32` / `v_bfe_i32`: bitfield insert/extract.
+    /// Single instruction vs shifts/masks/ands.
+    pub const BFI_BFE: u32 = 128;
+    /// Scalar buffer loads of 4 dwords (`v_ldexp` style 128-bit loads).
+    /// Reduces instruction count for vec4 loads.
+    pub const SCALAR_LOAD4: u32 = 256;
+    /// `v_min3_f32` / `v_max3_f32`: three-operand min/max.
+    /// Single instruction vs pairwise min/max.
+    pub const MIN3_MAX3: u32 = 512;
+    /// `v_cvt_pk_u8_f32` / `v_cvt_pknorm_u8_f32`: packed 4xu8 conversion.
+    /// Useful for color packing/unpacking.
+    pub const CVT_PACK: u32 = 1024;
+    pub const ALL: u32 = 2047;
 }
 
 /// A switch's set of bits; `unset` when it is unset or unreadable. Pure, for
@@ -486,6 +512,91 @@ fn parse_loop_limit(value: Option<&str>) -> u32 {
         Some(n) if n > 0 => n,
         _ => lower::LOOP_LIMIT,
     }
+}
+
+/// Hash of all configuration affecting fold output, for cache keying.
+/// Called from fold module which cannot access private emit modules.
+pub fn fold_config_hash_impl() -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    // VICTORY_WAVE_FOLDED setting
+    crate::fold::enabled().hash(&mut h);
+    crate::fold::last_resort().hash(&mut h);
+    // Host wave settings
+    lower::host_min_wave().hash(&mut h);
+    lower::host_max_wave().hash(&mut h);
+    // LDS regions, exact/approx forms
+    lower::lds_regions_enabled().hash(&mut h);
+    w32_exact_approx_enabled().hash(&mut h);
+    single_wave_enabled().hash(&mut h);
+    lds_lockstep_enabled().hash(&mut h);
+    local_any_enabled().hash(&mut h);
+    w32_dpp_rowmask_fix_on().hash(&mut h);
+    w32_firstlane_fix_on().hash(&mut h);
+    pair_meetings().hash(&mut h);
+    exact64_default_on().hash(&mut h);
+    wave_folded_on().hash(&mut h);
+    // Shader opt passes
+    shader_opt().hash(&mut h);
+    // Loop limit
+    loop_limit().hash(&mut h);
+    // Group sync
+    group_sync().hash(&mut h);
+    // Helper own
+    helper_own().hash(&mut h);
+    // Builder fences/bounds
+    builder_fences().hash(&mut h);
+    builder_bounds().hash(&mut h);
+    // Pure directory
+    pure_directory().hash(&mut h);
+    // RDNA float
+    rdna_float().hash(&mut h);
+    // Mesh emulation switches
+    lower::emulate_mesh().hash(&mut h);
+    emu_vs_cull_on().hash(&mut h);
+    emu_indexed_on().hash(&mut h);
+    emu_fast_on().hash(&mut h);
+    emu_pack_on().hash(&mut h);
+    lower::mesh_vs_on().hash(&mut h);
+    // Nvidia title guard
+    if let Some((first, null)) = nvidia_title_guard() {
+        first.hash(&mut h);
+        null.hash(&mut h);
+        nvidia_guard_all_direct().hash(&mut h);
+    }
+    // Host int64
+    host_int64().hash(&mut h);
+    // View heap limit
+    crate::emit::shader::view_heap_limit().hash(&mut h);
+    crate::emit::shader::raw_views().hash(&mut h);
+    // HDR clamp
+    hdr_clamp().hash(&mut h);
+    // Table slot words
+    table_slot_words().hash(&mut h);
+    // Constants raw
+    constants_raw().hash(&mut h);
+    // Twin shift
+    twin_shift_on().hash(&mut h);
+    // Pascal bary
+    pascal_bary_on().hash(&mut h);
+    // Mesh full/fast/oob_cull
+    mesh_fast_on().hash(&mut h);
+    mesh_full_on().hash(&mut h);
+    mesh_oob_cull_on().hash(&mut h);
+    // Min/max non-zero
+    std::env::var_os("VICTORY_MINMAX_NONZERO").hash(&mut h);
+    // Med3 clamp
+    std::env::var_os("VICTORY_MED3_CLAMP").hash(&mut h);
+    // Wave retire
+    std::env::var_os("VICTORY_WAVE_RETIRE").hash(&mut h);
+    // Wave strict digests
+    std::env::var_os("VICTORY_WAVE_STRICT_DIGESTS").hash(&mut h);
+    // Wave no-local digests
+    std::env::var_os("VICTORY_WAVE_NOLOCAL_DIGESTS").hash(&mut h);
+    // Wave idiom first
+    std::env::var_os("VICTORY_WAVE_IDIOM_FIRST").hash(&mut h);
+    h.finish()
 }
 
 /// Paired pass-through vertex shader and layout for a software-emulated mesh stage.
@@ -1013,15 +1124,29 @@ fn widens_exec(native: &NativeProgram) -> bool {
 /// Folds a console wave64 compute program into a wave32 program (two console lanes per host
 /// lane, [`crate::fold`]) and lowers it through the normal exact wave32 path.
 fn folded(c: &Container, native: &NativeProgram, why: bool) -> Result<HostShader, ShaderError> {
-    let (f, info) = crate::fold::fold(native).map_err(|(offset, what)| ShaderError::Unsupported { offset, what })?;
-    if why {
-        wave_why!(
-            "WAVE64-FOLD {} console VGPRs, {} host threads per group, {} bytes of code",
-            info.console_vgprs,
-            info.host_threads,
-            f.code.len()
-        );
-    }
+    let key = fold_key(native);
+    let (f, _info) = {
+        let mut cache = get_fold_cache().lock().unwrap();
+        if let Some((cached_f, cached_info)) = cache.get(&key) {
+            if why {
+                wave_why!("WAVE64-FOLD cache hit: {} console VGPRs, {} host threads per group",
+                    cached_info.console_vgprs, cached_info.host_threads);
+            }
+            (cached_f.clone(), cached_info.clone())
+        } else {
+            let (f, info) = crate::fold::fold(native).map_err(|(offset, what)| ShaderError::Unsupported { offset, what })?;
+            cache.put(key, (f.clone(), info.clone()));
+            if why {
+                wave_why!(
+                    "WAVE64-FOLD {} console VGPRs, {} host threads per group, {} bytes of code",
+                    info.console_vgprs,
+                    info.host_threads,
+                    f.code.len()
+                );
+            }
+            (f, info)
+        }
+    };
     let p = crate::spill::build(&f)?;
     let exec_branches: std::collections::HashSet<usize> = p
         .blocks
@@ -1080,6 +1205,21 @@ fn folded(c: &Container, native: &NativeProgram, why: bool) -> Result<HostShader
     let io = io::raise(&p, &f)?;
     let st = st?;
     lower::with_folded(|| emit(c, &f, &p, &st, &io, &res))
+}
+
+type FoldKey = (blake3::Hash, u64);
+type FoldedProgram = (NativeProgram, crate::fold::Folded);
+
+static FOLD_CACHE: std::sync::OnceLock<Mutex<LruCache<FoldKey, FoldedProgram>>> = std::sync::OnceLock::new();
+
+fn get_fold_cache() -> &'static Mutex<LruCache<FoldKey, FoldedProgram>> {
+    FOLD_CACHE.get_or_init(|| Mutex::new(LruCache::new(std::num::NonZeroUsize::new(128).unwrap())))
+}
+
+fn fold_key(native: &NativeProgram) -> FoldKey {
+    let hash = blake3::hash(&native.code);
+    let config = crate::fold::fold_config_hash();
+    (hash, config)
 }
 
 const NO_WAVE32: &str = "no wave32 lowering for this wave64 program";
@@ -2202,6 +2342,11 @@ mod tests {
 
     /// The LLVM text `dxc -dumpbin` prints for a DXIL container, when dxc
     /// is installed.
+    #[cfg(all(test, not(windows)))]
+    pub(super) fn dump_dxil(_container: &[u8]) -> Option<String> {
+        None
+    }
+
     #[cfg(windows)]
     pub(super) fn dump_dxil(container: &[u8]) -> Option<String> {
         let dxc = match std::env::var_os("VICTORY_PC_DXC") {

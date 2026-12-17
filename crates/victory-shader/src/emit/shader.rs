@@ -59,12 +59,16 @@ pub const SLOT_STRIDES_BYTES: u32 = VIEW_SHIFTS + SLOT_STRIDES_COUNT * 4;
 
 /// Whether raw twins that cannot begin where the console's view does are kept,
 /// begun on the 16 bytes below, with their shift in [`VIEW_SHIFTS`]
-/// (`VICTORY_TWIN_SHIFT=1`; default off since 2026-12-09: vehicle colours came
-/// out teal and trees flickered with it). Read by the host and the
+/// (on by default since 2026-12-16: off left the trees' culling views null;
+/// `VICTORY_TWIN_SHIFT=0` turns it off). Read by the host and the
 /// translator alike, so both sides agree.
 pub fn twin_shift_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VICTORY_TWIN_SHIFT").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| {
+        std::env::var("VICTORY_TWIN_SHIFT").ok().is_none_or(|v| {
+            !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false")
+        })
+    })
 }
 
 /// Title memory by address (`resource::MEMORY`): console code reads and

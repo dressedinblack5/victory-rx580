@@ -79,6 +79,12 @@ pub fn last_resort() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_WAVE_FOLDED").is_none_or(|v| v != "0"))
 }
 
+/// Hash of all configuration affecting fold output, for cache keying.
+/// Delegates to emit module for access to all settings.
+pub fn fold_config_hash() -> u64 {
+    super::emit::fold_config_hash_impl()
+}
+
 /// Which console half a copy of a vector instruction runs for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Half {

@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 zlib-rs.workspace = true
+lru = "0.12"
+blake3 = "1.8"
 
 [features]
 # Host D3D12 pipeline checks (`emit::host`).
