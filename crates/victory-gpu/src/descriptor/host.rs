@@ -4017,6 +4017,7 @@ impl HostHeap {
                         b.flush();
                     }
                     views.last_sweep_frame = cur_frame;
+                    views.wipe_gen += 1;
                     let free_slots = &mut views.free_slots;
                     let cold = &mut views.cold_views;
                     let cur_f32 = cur_frame as u32;
@@ -4073,6 +4074,96 @@ impl HostHeap {
                 debug_assert!(i < ListViews::SLOTS);
                 D3D12_CPU_DESCRIPTOR_HANDLE { ptr: slot_start + i as usize * slot_step }
             };
+
+            // Last-hit shortcut: replay the previous fresh hit for this key
+            // (same recording/epoch/wipe generation, generations rechecked)
+            // without probing `made_persistent` again.
+            if let Some(c) = views.last_hit.as_ref() {
+                if c.key == key
+                    && c.recording == recording
+                    && c.epoch == list_epoch
+                    && c.cache_epoch == views.cache_epoch
+                    && c.wipe_gen == views.wipe_gen
+                    && gens_fresh_hot(c.gens_slot, c.gens_val)
+                {
+                    let is_twin = c.flags & LV_TWIN != 0;
+                    self.table_word(index, c.word);
+                    if let Some(b) = batch.as_deref_mut() {
+                        self.note_written(index);
+                        b.push(self.cpu(index), slot_at(c.at));
+                        if is_twin && twins {
+                            let raw_idx = self.raw + index;
+                            self.note_written(raw_idx);
+                            b.push(self.cpu(raw_idx), slot_at(c.at + 1));
+                            self.twins[index as usize]
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                        } else {
+                            self.clear_twin(index);
+                        }
+                    } else {
+                        self.copy_from(index, slot_at(c.at));
+                        if is_twin && twins {
+                            self.copy_from(self.raw + index, slot_at(c.at + 1));
+                            self.twins[index as usize]
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                        } else {
+                            self.clear_twin(index);
+                        }
+                    }
+                    self.keep_ref(index, c.kept.as_ref());
+                    let eff_kind = used_kind
+                        .or_else(|| is_selected.then(|| decode_lv_kind(c.flags)).flatten());
+                    let (needs_readable, depth_hit) = match eff_kind {
+                        Some(victory_shader::native::ResourceType::Srv)
+                            if c.ready_rec == recording
+                                && c.ready_epoch == list_epoch as u32
+                                && c.ready_depth == tested_depth =>
+                        {
+                            (false, c.flags & LV_DEPTH_HIT != 0)
+                        }
+                        Some(_) => {
+                            *out_view = views
+                                .cold_views
+                                .get((c.at >> 1) as usize)
+                                .and_then(|v| v.clone());
+                            (out_view.is_some(), false)
+                        }
+                        None => (false, false),
+                    };
+                    let mark_texture_tabled =
+                        if let Some(tidx) = title_slot && c.flags & LV_TEXTURE != 0 {
+                            let want_read = eff_kind.is_some();
+                            let same = (c.flags & LV_TABLED_VALID != 0)
+                                && c.tabled_rec == recording
+                                && c.tabled_slot == tidx
+                                && ((c.flags & LV_TABLED_READ != 0) == want_read);
+                            if !same {
+                                if let Some(c2) = views.last_hit.as_mut() {
+                                    c2.tabled_rec = recording;
+                                    c2.tabled_slot = tidx;
+                                    c2.flags |= LV_TABLED_VALID;
+                                    if want_read {
+                                        c2.flags |= LV_TABLED_READ;
+                                    } else {
+                                        c2.flags &= !LV_TABLED_READ;
+                                    }
+                                }
+                                Some(want_read)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                    return Some(ListedFastHit {
+                        hit: true,
+                        kind: eff_kind,
+                        needs_readable,
+                        depth_hit,
+                        mark_texture_tabled,
+                    });
+                }
+            }
 
             let mut stale_at: Option<u32> = None;
             if let Some(existing) = views.made_persistent.get_mut(&key) {
@@ -4142,6 +4233,24 @@ impl HostHeap {
                     } else {
                         None
                     };
+                    views.last_hit = Some(LastHit {
+                        key,
+                        recording,
+                        epoch: list_epoch,
+                        cache_epoch: views.cache_epoch,
+                        wipe_gen: views.wipe_gen,
+                        at: existing.at,
+                        word: existing.word,
+                        kept: existing.kept.clone(),
+                        gens_slot: existing.gens_slot,
+                        gens_val: existing.gens_val,
+                        ready_rec: existing.ready_rec,
+                        ready_epoch: existing.ready_epoch,
+                        ready_depth: existing.ready_depth,
+                        tabled_slot: existing.tabled_slot,
+                        tabled_rec: existing.tabled_rec,
+                        flags: existing.flags,
+                    });
                     return Some(ListedFastHit {
                         hit: true,
                         kind: eff_kind,
@@ -4237,6 +4346,7 @@ impl HostHeap {
                 if let Some(b) = batch.as_deref_mut() {
                     b.flush();
                 }
+                views.wipe_gen += 1;
                 let free_slots = &mut views.free_slots;
                 let cold = &mut views.cold_views;
                 let cur_f32 = cur_frame as u32;
@@ -4258,6 +4368,8 @@ impl HostHeap {
                     if crate::prep_parts::on() {
                         TABLES_FAST_DIAG[TF_FULL_WIPES].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
+                    views.wipe_gen += 1;
+                    views.last_hit = None;
                     views.made_persistent.clear();
                     views.cold_views.clear();
                     views.free_slots.clear();
@@ -6881,10 +6993,8 @@ fn make_twinned(
                 return constant_twinned(&shadow.buffer, gpu, size, at, twin).then(|| Some(shadow.buffer.clone()));
             }
             if gpu % 256 != 0 {
-                once!(
-                    address = format_args!("{address:#x}"),
-                    "constant buffer not 256-byte aligned on the host"
-                );
+                // Draw tables that use this view copy it to aligned scratch
+                // (draw.rs, View::Constant); the remaining heap slot stays null.
                 return None;
             }
             let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC {
@@ -7076,6 +7186,11 @@ fn make_twinned(
             }
             const BUFFER: u32 = 1;
             if resource[0] != BUFFER {
+                let at = u64::from(desc[10]) | u64::from(desc[11]) << 32;
+                // An unbacked placeholder view: nothing to mirror or write.
+                if at == 0 {
+                    return None;
+                }
                 // shortcut: unordered access to a texture the title placed
                 // itself is not mirrored; give it a resource as shader
                 // views of such textures get when a dispatch writes one.
@@ -7085,7 +7200,6 @@ fn make_twinned(
                 static SAID: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
                 static TIMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let times = TIMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                let at = u64::from(desc[10]) | u64::from(desc[11]) << 32;
                 let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
                 if (said.len() < 64 && said.insert(at)) || times.is_power_of_two() {
                     tracing::warn!(
@@ -7510,6 +7624,9 @@ pub(crate) fn placed_texture(view: &View) -> Option<PlacedTexture> {
         return None;
     }
     let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
+    if address == 0 {
+        return None;
+    }
     let owner = if resource[12] & 4 != 0 {
         crate::resource::writable_texture_at(address, resource)
     } else {
@@ -7517,7 +7634,6 @@ pub(crate) fn placed_texture(view: &View) -> Option<PlacedTexture> {
     };
     let texture = match &owner {
         Some(owner) => owner.as_ptr(),
-        None if *unordered => return None,
         None => crate::resource::texture_at(address, resource)?,
     };
     if !*unordered {
@@ -9281,6 +9397,28 @@ struct ListViewHot {
     flags: u8,
 }
 
+/// The last fresh [`ListViewHot`] hit in [`ListViews`], replayable without
+/// the HashMap probe while key, recording, epoch and wipe generation match
+/// and its generations are still fresh.
+struct LastHit {
+    key: u64,
+    recording: u64,
+    epoch: u64,
+    cache_epoch: u64,
+    wipe_gen: u64,
+    at: u32,
+    word: u32,
+    kept: Kept,
+    gens_slot: [u16; 2],
+    gens_val: [u32; 2],
+    ready_rec: u64,
+    ready_epoch: u32,
+    ready_depth: usize,
+    tabled_slot: u32,
+    tabled_rec: u64,
+    flags: u8,
+}
+
 static TABLES_FAST_DIAG: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 const TF_FULL_WIPES: usize = 0;
 const TF_MISS_SHADER: usize = 1;
@@ -9530,6 +9668,8 @@ struct ListViews {
     cold_views: Vec<Option<View>>,
     /// 2-hit promotion filter for transient ring-buffer placed-buffer views.
     seen_pbuf: [u64; 256],
+    last_hit: Option<LastHit>,
+    wipe_gen: u64,
 }
 
 impl ListViews {
@@ -9567,6 +9707,8 @@ impl ListViews {
                 made_persistent: Default::default(),
                 cold_views: Vec::new(),
                 seen_pbuf: [0u64; 256],
+                last_hit: None,
+                wipe_gen: 0,
             })
         }
     }

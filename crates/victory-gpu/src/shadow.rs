@@ -3556,6 +3556,24 @@ impl Skip {
 }
 
 /// `VICTORY_REFRESH_CHECK=1`.
+/// RE probe (`VICTORY_TABLE_RE=1`): `Shadow::refresh` calls per frame.
+static REFRESH_STATS: [AtomicU64; 1] = [const { AtomicU64::new(0) }];
+
+fn refresh_re_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TABLE_RE").is_some_and(|v| v != "0"))
+}
+
+pub(crate) fn refresh_line(frames: f64) {
+    if !refresh_re_on() || frames <= 0.0 {
+        return;
+    }
+    let n = REFRESH_STATS[0].swap(0, Ordering::Relaxed);
+    if n > 0 {
+        tracing::info!("shadow refresh per frame (VICTORY_TABLE_RE=1): {:.0} calls", n as f64 / frames);
+    }
+}
+
 fn refresh_checking() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_REFRESH_CHECK").is_some_and(|v| v == "1"))
@@ -4311,6 +4329,9 @@ impl Shadow {
     /// Brings `len` bytes at `address` up to date when `list` is submitted,
     /// and keeps the copy alive until the list is reset.
     pub(crate) fn refresh(self: &Arc<Self>, list: &HostList, address: u64, len: u64) {
+        if refresh_re_on() {
+            REFRESH_STATS[0].fetch_add(1, Ordering::Relaxed);
+        }
         let len = len.min(self.start + self.len - address);
         let recomp_synced = self.is_recomp_gpu_only_synced();
         let recomp_subrange = !recomp_synced

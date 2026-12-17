@@ -1598,6 +1598,16 @@ const fn newer_slot(slot: usize) -> usize {
     if slot >= 14 { slot + 2 } else { slot }
 }
 
+/// Suspend and resume (newer layout 0xb8/0xc0): the host queue keeps
+/// running, so both are accepted and do nothing.
+extern "system" fn suspend(_: This) -> HRESULT {
+    S_OK
+}
+
+extern "system" fn resume(_: This) -> HRESULT {
+    S_OK
+}
+
 const fn queue_table(newer: bool) -> [*const (); 36] {
     let mut f = object::d3d12_object(object::missing_table::<QUEUE, 36>());
     let mut i = 0;
@@ -1605,6 +1615,10 @@ const fn queue_table(newer: bool) -> [*const (); 36] {
         let (slot, method) = METHODS[i];
         f[if newer { newer_slot(slot) } else { slot }] = method;
         i += 1;
+    }
+    if newer {
+        f[23] = suspend as *const ();
+        f[24] = resume as *const ();
     }
     f
 }
@@ -1682,6 +1696,8 @@ mod tests {
         assert_eq!(old[14], new[16]); // signal 0x70 → 0x80
         assert_eq!(old[30], new[32]); // present 0xf0 → 0x100
         assert_eq!(new[35], execute_x as *const ()); // 0x118
+        assert_eq!(new[23], suspend as *const ()); // 0xb8
+        assert_eq!(new[24], resume as *const ()); // 0xc0
     }
 
     #[test]

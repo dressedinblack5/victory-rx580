@@ -181,7 +181,7 @@ thread_local! {
 /// by index takes before a shader that picks by index has asked for it
 /// (`VICTORY_EARLY_TEXTURES_MS`, 12; 0: never, as before), and the
 /// milliseconds it may take just before a draw of the title's decoration
-/// bake (`VICTORY_BAKE_TEXTURES_MS`, 1500; 0: nothing special).
+/// bake (`VICTORY_BAKE_TEXTURES_MS`, 8000; 0: nothing special).
 ///
 /// The pass ran only from the first world frame on, where it met some
 /// 24,000 slots at once and needed 60-80 frames for them. The title bakes
@@ -441,6 +441,18 @@ fn mesh_multi_ei_on() -> bool {
 static CBV_DEDUP_STATS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static MESH_MULTI_EI_STATS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static TABLE_DEDUP_STATS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// Window/batch path counters (`VICTORY_TABLE_RE=1`):
+/// [0] batch place hits, [1] batch opens, [2] window hits, [3] window misses, [4] clear_window flushes (nonempty batch).
+static WM_STATS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// RE probe counters (`VICTORY_TABLE_RE=1`): cross-list shadow reuse simulation.
+/// [0] would-hit safe, [1] would-hit epoch-blocked, [2] would-hit unsafe (range reallocated),
+/// [3] dedup misses seen, [4] shadow inserts, [5] window resets, [6] two-stage verify failures.
+static TABLE_RE_STATS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+/// Whether the descriptor-table RE probe is on (`VICTORY_TABLE_RE=1`).
+fn table_re_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TABLE_RE").is_some_and(|v| v != "0"))
+}
 /// Emulated mesh draw calls: `[indexed, corner, same pipeline as the previous one]`.
 static EMU_DRAW_STATS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 /// The pipeline of the last emulated mesh draw call (for the same-pipeline count).
@@ -494,6 +506,46 @@ pub(crate) fn task18_line(frames: f64) {
             total / frames,
             (th as f64) * 100.0 / total,
         );
+    }
+    if table_re_on() {
+        let r0 = TABLE_RE_STATS[0].swap(0, Ordering::Relaxed);
+        let r1 = TABLE_RE_STATS[1].swap(0, Ordering::Relaxed);
+        let r2 = TABLE_RE_STATS[2].swap(0, Ordering::Relaxed);
+        let r3 = TABLE_RE_STATS[3].swap(0, Ordering::Relaxed);
+        let r4 = TABLE_RE_STATS[4].swap(0, Ordering::Relaxed);
+        let r5 = TABLE_RE_STATS[5].swap(0, Ordering::Relaxed);
+        let r6 = TABLE_RE_STATS[6].swap(0, Ordering::Relaxed);
+        if r3 + r6 > 0 {
+            tracing::info!(
+                "table_re per frame (VICTORY_TABLE_RE=1): {:.0} would-hit safe / {:.0} epoch-blocked / {:.0} unsafe-overlap of {:.0} misses, {:.0} inserts, {:.0} window resets, {:.0} verify-fails",
+                r0 as f64 / frames,
+                r1 as f64 / frames,
+                r2 as f64 / frames,
+                r3 as f64 / frames,
+                r4 as f64 / frames,
+                r5 as f64 / frames,
+                r6 as f64 / frames,
+            );
+        }
+    }
+    crate::texture::ahead::claim_line(frames);
+    crate::shadow::refresh_line(frames);
+    if table_re_on() {
+        let w0 = WM_STATS[0].swap(0, Ordering::Relaxed);
+        let w1 = WM_STATS[1].swap(0, Ordering::Relaxed);
+        let w2 = WM_STATS[2].swap(0, Ordering::Relaxed);
+        let w3 = WM_STATS[3].swap(0, Ordering::Relaxed);
+        let w4 = WM_STATS[4].swap(0, Ordering::Relaxed);
+        if w0 + w1 + w2 + w3 + w4 > 0 {
+            tracing::info!(
+                "window stats per frame (VICTORY_TABLE_RE=1): {:.0} batch-place / {:.0} batch-open / {:.0} window-hit / {:.0} window-miss / {:.0} clear-flush",
+                w0 as f64 / frames,
+                w1 as f64 / frames,
+                w2 as f64 / frames,
+                w3 as f64 / frames,
+                w4 as f64 / frames,
+            );
+        }
     }
     let md = MESH_MULTI_EI_STATS[0].swap(0, Ordering::Relaxed);
     let mcs = MESH_MULTI_EI_STATS[1].swap(0, Ordering::Relaxed);
@@ -986,8 +1038,16 @@ pub(crate) struct State {
     /// dynamic slot.
     fresh_tables: std::collections::HashMap<(u64, u32, u64), FreshTable, std::hash::BuildHasherDefault<crate::host::AddressHash>>,
     /// Content-addressed tables made afresh in this list (`@table_content_dedup=1`):
-    /// `(heap_ptr, slot_count, h0, h1, cbv_epoch) -> (last_table_va, FreshTable)`.
-    fresh_tables_content: std::collections::HashMap<(usize, u32, u64, u64, u64), (u64, FreshTable), std::hash::BuildHasherDefault<crate::host::AddressHash>>,
+    /// `(heap_ptr, slot_count, fast_hash, cbv_epoch) -> (representative_table_va, FreshTable)`.
+    /// Two-stage: probed by the cheap 64-bit hash, verified by full slot-word
+    /// comparison against the representative table before reuse.
+    fresh_tables_content: std::collections::HashMap<(usize, u32, u64, u64), (u64, FreshTable), std::hash::BuildHasherDefault<crate::host::AddressHash>>,
+    /// RE probe shadow (`VICTORY_TABLE_RE=1` only): `(heap_ptr, n, fast_hash)` ->
+    /// `(first_slot, n, cbv_epoch, alloc_seq)`; survives per-list clears of
+    /// `fresh_tables_content`, window-cleared with `re_allocs` at the RE cap.
+    re_shadow: std::collections::HashMap<(usize, u32, u64), (u32, u32, u64, usize), std::hash::BuildHasherDefault<crate::host::AddressHash>>,
+    /// Dynamic-slot ranges allocated since the shadow window opened, in order.
+    re_allocs: Vec<(u32, u32)>,
     /// The dynamic slots the list holds: title heap, first, count; given
     /// back when the list has run, is reset or released.
     dynamic: Vec<(usize, u32, u32)>,
@@ -2044,6 +2104,9 @@ impl State {
     }
 
     fn clear_window(&mut self, list: &HostList) {
+        if !self.emu_batch.is_empty() {
+            WM_STATS[4].fetch_add(1, Ordering::Relaxed);
+        }
         self.flush_emu_batch(list);
         self.window = None;
     }
@@ -4068,7 +4131,7 @@ impl State {
                 queued_at_the_last_pass = slots,
                 due_at_the_last_pass = due,
                 uploaded_so_far = HEAP_TEXTURES.load(Ordering::Relaxed),
-                "a draw of the title's decoration bake: textures picked by index are uploaded first (VICTORY_BAKE_TEXTURES_MS=0: not)"
+                "a draw of the title's decoration bake: textures picked by index are uploaded first (VICTORY_BAKE_TEXTURES_MS={bake_ms})"
             );
         }
         let began = std::time::Instant::now();
@@ -4612,7 +4675,7 @@ impl State {
             }
             // The first upload of a texture no list has used: on a queue of
             // its own, and the slot shows it as soon as that has run.
-            let ahead = if late && !tabled && texture.is_some_and(crate::pool::fresh) {
+            let ahead = if ahead_candidate(shows_other, baking, heap, host, index, texture) {
                 crate::texture::ahead::take(resource, first, there.filter(|_| partly.is_none()).unwrap_or(u64::MAX))
             } else {
                 None
@@ -5157,7 +5220,7 @@ impl State {
                                 batch_deferred = out.deferred;
                             }
 
-                            let ahead = if late && !tabled && texture.is_some_and(crate::pool::fresh) {
+                            let ahead = if ahead_candidate(shows_other, false, heap, host, index, texture) {
                                 crate::texture::ahead::take(
                                     resource,
                                     first,
@@ -5342,8 +5405,6 @@ impl State {
         self.clear_window(list);
         if crate::pipeline::is_skipped(self.pipeline as This) {
             SKIPPED_BY_LIST.fetch_add(1, Ordering::Relaxed);
-            #[cfg(feature = "diagnostics")]
-            crate::pipeline::note_drop(self.pipeline as This);
             if skip_clear::on() {
                 self.clear_skipped_outputs(list);
             }
@@ -6100,6 +6161,7 @@ impl State {
                 None
             };
             let compact = compact_sig.is_some();
+            let _pp_setup = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSetup);
             if self.emu_packed
                 || self.emu_batch.len() >= pp_max
                 || self.emu_bank_cursor + slot_bytes > pp.bank_bytes
@@ -6132,6 +6194,8 @@ impl State {
                 self.walls_census(p, false);
             }
             self.ensure_descriptor_heaps(list, need_view_heap);
+            drop(_pp_setup);
+            let _pp_bind = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuBind);
             let l = &list.list;
             let cs_root_raw = emu.cs_root.as_raw() as usize;
             let cs_pso_raw = emu.cs_pso.as_raw() as usize;
@@ -6197,6 +6261,8 @@ impl State {
                 list.twins_written();
             }
             let depth_read = TESTED_DEPTH.get().1;
+            drop(_pp_bind);
+            let _pp_record = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecord);
             let ctrl = [0u32, x, if compact { 2 } else { 0 }, 0];
             let slot_meta_gpu = if compact {
                 slot_meta_base + (slot as u64) * crate::host::EMU_META_STRIDE
@@ -6242,6 +6308,7 @@ impl State {
             }
             let sig_raw = compact_sig.as_ref().map_or(0, |s| s.as_raw() as usize);
             let keep_key = [0, slot_buf.as_raw() as usize, cs_pso_raw, 0, sig_raw];
+            let _pp_keep = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuKeep);
             if self.emu_last_kept != keep_key {
                 list.keep_emu_mesh_direct(
                     slot_buf,
@@ -6304,6 +6371,7 @@ impl State {
             }
             return true;
         }
+        let _pp_setup = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSetup);
         self.flush_emu_batch(list);
         list.emu_slot_to_uav(0, bufs);
         list.emu_meta_to_uav(bufs);
@@ -6321,6 +6389,7 @@ impl State {
         list.keep(&bufs.meta_buf);
         list.keep(&emu.cs_pso);
         list.keep(&emu.cs_root);
+        drop(_pp_setup);
         let l = &list.list;
         let cs_root_raw = emu.cs_root.as_raw() as usize;
         let cs_pso_raw = emu.cs_pso.as_raw() as usize;
@@ -6343,6 +6412,7 @@ impl State {
                     self.host_pipeline = cs_pso_raw;
                 }
             }
+            let _pp_bind = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuBind);
             if !self.bind_stage(
                 list,
                 &emu.cs_stage,
@@ -6351,6 +6421,8 @@ impl State {
             ) {
                 return false;
             }
+            drop(_pp_bind);
+            let _pp_record = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecord);
             list.twins_written();
             // SAFETY: an open list, valid root parameters, and live DEFAULT-heap scratch buffer.
             unsafe {
@@ -6386,6 +6458,8 @@ impl State {
                     self.host_pipeline = gfx_pso_raw;
                 }
             }
+            drop(_pp_record);
+            let _pp_bind = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuBind);
             for stage in &p.stages {
                 if !self.bind_stage(
                     list,
@@ -6404,6 +6478,8 @@ impl State {
                     return false;
                 }
             }
+            drop(_pp_bind);
+            let _pp_record = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecord);
             list.twins_written();
             self.set_target_states(list);
             #[cfg(feature = "diagnostics")]
@@ -6762,7 +6838,11 @@ impl State {
             };
             // The table and what its entries hold (record words).
             let pp_hash = crate::prep_parts::start();
-            let (h0, h1) = if tables_fast && !content_dedup {
+            // Two-stage content dedup: probe by the cheap 64-bit hash only;
+            // a candidate is verified by full slot-word comparison before
+            // reuse (see `known_hit` below), so the expensive 128-bit
+            // `RecordHash` pair is no longer paid on every lookup.
+            let (h0, _h1) = if content_dedup || tables_fast {
                 (hash_table_fast64(table, n), 0)
             } else {
                 let mut h = RecordHash::default();
@@ -6774,11 +6854,24 @@ impl State {
                 h.pair()
             };
             let key = (table, n, h0);
-            let ckey = (heap_ptr, n, h0, h1, cbv_epoch);
+            let ckey = (heap_ptr, n, h0, cbv_epoch);
             // Who reads of it, and as what, as far as [`readable`] goes by it.
             let reader = (std::ptr::from_ref(plan) as usize, plan.direct.len(), STORES.get(), TESTED_DEPTH.get().0);
             let known_hit = if content_dedup {
-                if let Some((last_table_va, known)) = self.fresh_tables_content.get_mut(&ckey) {
+                // Stage 2: a fast-hash candidate is a hit only if every slot
+                // word matches the representative table it was made from.
+                let exists = self.fresh_tables_content.contains_key(&ckey);
+                let verified = if exists {
+                    self.fresh_tables_content
+                        .get_mut(&ckey)
+                        .filter(|(rep_va, _)| slots_equal(*rep_va, table, n))
+                } else {
+                    None
+                };
+                if table_re_on() && exists && verified.is_none() {
+                    TABLE_RE_STATS[6].fetch_add(1, Ordering::Relaxed);
+                }
+                if let Some((last_table_va, known)) = verified {
                     TABLE_DEDUP_STATS[0].fetch_add(1, Ordering::Relaxed);
                     if *last_table_va != table {
                         *last_table_va = table;
@@ -6910,6 +7003,21 @@ impl State {
             }
             if content_dedup {
                 TABLE_DEDUP_STATS[1].fetch_add(1, Ordering::Relaxed);
+                if table_re_on() {
+                    TABLE_RE_STATS[3].fetch_add(1, Ordering::Relaxed);
+                    if let Some(&(s_first, s_n, s_epoch, s_seq)) = self.re_shadow.get(&(heap_ptr, n, h0)) {
+                        if s_epoch != cbv_epoch {
+                            TABLE_RE_STATS[1].fetch_add(1, Ordering::Relaxed);
+                        } else if self.re_allocs[s_seq + 1..]
+                            .iter()
+                            .any(|&(a_first, a_n)| a_first < s_first + s_n && s_first < a_first + a_n)
+                        {
+                            TABLE_RE_STATS[2].fetch_add(1, Ordering::Relaxed);
+                        } else {
+                            TABLE_RE_STATS[0].fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
             }
             crate::prep_parts::add_tbl_count(crate::prep_parts::TBL_FRESH_MISS, 1);
             crate::prep_parts::stop(crate::prep_parts::Part::TblHash, pp_hash);
@@ -6924,6 +7032,17 @@ impl State {
             if content_dedup {
                 self.fresh_tables_content
                     .insert(ckey, (table, FreshTable { first, epoch: 0, ready: Vec::new() }));
+                if table_re_on() {
+                    if self.re_allocs.len() >= 2048 {
+                        self.re_allocs.clear();
+                        self.re_shadow.clear();
+                        TABLE_RE_STATS[5].fetch_add(1, Ordering::Relaxed);
+                    }
+                    let seq = self.re_allocs.len();
+                    self.re_allocs.push((first, n));
+                    self.re_shadow.insert((heap_ptr, n, h0), (first, n, cbv_epoch, seq));
+                    TABLE_RE_STATS[4].fetch_add(1, Ordering::Relaxed);
+                }
             } else {
                 self.fresh_tables.insert(key, FreshTable { first, epoch: 0, ready: Vec::new() });
             }
@@ -7564,9 +7683,11 @@ impl State {
         if let Some(b) = &mut self.batch
             && let Some(at) = b.table.place_emu(id, offset, kind, last)
         {
+            WM_STATS[0].fetch_add(1, Ordering::Relaxed);
             return Some((b.scratch.clone(), at));
         }
         self.batch = None;
+        WM_STATS[1].fetch_add(1, Ordering::Relaxed);
         let (mut table, scratch) = crate::indirect::open_batch(list, (id, &args.buffer), &argument_copies(args))?;
         self.host_pipeline = 0;
         self.host_roots[1] = 0;
@@ -7636,8 +7757,6 @@ impl State {
         // Skip before the argument clamp can mutate the indirect buffer.
         if crate::pipeline::is_skipped(self.pipeline as This) {
             SKIPPED_BY_LIST.fetch_add(1, Ordering::Relaxed);
-            #[cfg(feature = "diagnostics")]
-            crate::pipeline::note_drop(self.pipeline as This);
             // An indirect dispatch's images are cleared as a direct one's.
             if kind == 2 && skip_clear::on() {
                 let listed = crate::pipeline::host_pipeline(self.pipeline as This)
@@ -7721,6 +7840,12 @@ impl State {
         } else {
             crate::prep_parts::Part::RecIndirect
         });
+        let _pp_indirect = if is_emu_mesh {
+            Some(crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuIndirect))
+        } else {
+            None
+        };
+        let _pp_ind_setup = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuIndSetup);
         let emu_single_info = if is_emu_mesh && max == 1 && counter.is_none() {
             let emu = p.mesh_emu.as_ref().expect("mesh_emu");
             let Some(bufs) = crate::host::host().and_then(|h| h.mesh_emu_buffers()) else {
@@ -7795,6 +7920,12 @@ impl State {
         // their count) in title memory read in place ([`in_place_order`]):
         // clamped alone, right before their execution, after a wait for every
         // earlier shader write.
+        drop(_pp_ind_setup);
+        let _pp_ind_pre = if is_emu_mesh {
+            Some(crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuIndPre))
+        } else {
+            None
+        };
         let in_place = args.in_place() || counter.as_ref().is_some_and(|(s, _)| s.in_place());
         if in_place {
             in_place_indirect(arguments, kind);
@@ -7834,15 +7965,20 @@ impl State {
             }
             self.window = None;
             args.refresh(list, arguments, len);
-            if let Some((bounded, at, bounded_limit)) = self.batched_mesh_packed(
-                list,
-                &args,
-                arguments,
-                bufs.out_gpu,
-                bufs.out_size,
-                vertices,
-                group_blocks,
-            ) {
+            let packed_call = {
+                let _pp_pc = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuPackedCall);
+                self.batched_mesh_packed(
+                    list,
+                    &args,
+                    arguments,
+                    bufs.out_gpu,
+                    bufs.out_size,
+                    vertices,
+                    group_blocks,
+                )
+            };
+            if let Some((bounded, at, bounded_limit)) = packed_call {
+                let _pp_packed = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuPacked);
                 let multi_ei = mesh_multi_ei_on();
                 if self.emu_batch.is_empty() {
                     list.emu_slot_to_uav(0, bufs);
@@ -8033,6 +8169,8 @@ impl State {
                 return true;
             }
         }
+        drop(_pp_ind_pre);
+        let _pp_window = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuWindow);
         let batch = if let Some((_, capacity, verts, _)) = emu_single_info {
             // A record's place in a batch is its own: its vertices are in the
             // record, in the slot that size reads.
@@ -8109,8 +8247,12 @@ impl State {
                 (w.scratch.clone(), slot_at, draw_sub)
             });
         let (bounded, at, draw_sub) = match batch.or(hit) {
-            Some(hit) => hit,
+            Some(hit) => {
+                WM_STATS[2].fetch_add(1, Ordering::Relaxed);
+                hit
+            }
             None => {
+                WM_STATS[3].fetch_add(1, Ordering::Relaxed);
                 // A record a short step after the last window's last one
                 // (the same step as that window's, if it had one): the
                 // title walks the buffer, so the ones that step apart
@@ -8192,12 +8334,19 @@ impl State {
                 (bounded, 0, draw_sub)
             }
         };
+        drop(_pp_window);
+        let _pp_ind_tail = if is_emu_mesh {
+            Some(crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuIndTail))
+        } else {
+            None
+        };
         if is_emu_mesh
             && let (Some(emu), Some((dispatch_sig, draw_sig))) = (&p.mesh_emu, emu_sigs)
         {
             let need_view_heap = !emu.cs_stage.root_uavs.is_empty()
                 || !emu.cs_stage.root_srvs.is_empty()
                 || p.stages.iter().any(|s| !s.root_uavs.is_empty() || !s.root_srvs.is_empty());
+            let _pp_single = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSingle);
             if let Some((bufs, capacity, _, slot_bytes)) = emu_single_info {
                 // Single-record fast path (no count buffer): `bounded` already holds
                 // clamped `{ Dispatch(12B), 0, Draw192(16B), Draw384(16B), DrawCustom(16B) }`
@@ -8213,6 +8362,8 @@ impl State {
                     crate::host::mesh_batch_limit().min(bufs.slots.len())
                 };
                 if windowed && !stores && batch_limit > 1 {
+                    let _pp_single_fast = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSingleFast);
+                    let _pp_s_setup = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSingleSetup);
                     let bank_full = bufs
                         .pingpong
                         .as_ref()
@@ -8262,6 +8413,8 @@ impl State {
                         self.walls_census(p, false);
                     }
                     self.ensure_descriptor_heaps(list, need_view_heap);
+                    drop(_pp_s_setup);
+                    let _pp_s_bind = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSingleBind);
                     let l = &list.list;
                     let cs_root_raw = emu.cs_root.as_raw() as usize;
                     let cs_pso_raw = emu.cs_pso.as_raw() as usize;
@@ -8323,8 +8476,11 @@ impl State {
                     if crate::toggled!("VICTORY_MESH_BATCH_SYNC") {
                         list.twins_written();
                     }
-                    let depth_read = TESTED_DEPTH.get().1;
+                    drop(_pp_s_bind);
+                    let _pp_s_record = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuSingleRec);
+            let depth_read = TESTED_DEPTH.get().1;
                     let compact = emu.indexed && crate::host::emu_compact_on();
+                    let _pp_s_sets = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecSets);
                     let ctrl = [0u32, capacity, if compact { 2 } else { 0 }, 0];
                     let slot_meta_gpu = if compact {
                         slot_meta_base + (slot as u64) * crate::host::EMU_META_STRIDE
@@ -8353,6 +8509,8 @@ impl State {
                         format!("emulated indirect mesh batch({slot}) max {max} at {arguments:#x}"),
                         false,
                     );
+                    drop(_pp_s_sets);
+                    let _pp_s_keep = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecKeep);
                     let pso = p.active_pso();
                     let pso_raw = pso.as_raw() as usize;
                     if self.emu_last_bound_pso != pso_raw {
@@ -8380,6 +8538,8 @@ impl State {
                     }
                     let query = crate::draw_map::alloc_query();
                     crate::draw_map::set_last_query(query);
+                    drop(_pp_s_keep);
+                    let _pp_s_push = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecPush);
                     self.emu_batch.push(PendingEmuDraw {
                         query,
                         slot,
@@ -8422,6 +8582,7 @@ impl State {
                     }
                     return true;
                 }
+                let _pp_fallback = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuFallback);
                 self.flush_emu_batch(list);
                 list.emu_slot_to_uav(0, bufs);
                 list.emu_meta_to_uav(bufs);
@@ -8493,6 +8654,7 @@ impl State {
                         self.host_pipeline = gfx_pso_raw;
                     }
                 }
+                let _pp_bind = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuBind);
                 for stage in &p.stages {
                     if !self.bind_stage(
                         list,
@@ -8500,26 +8662,28 @@ impl State {
                         false,
                         &mut BindTarget::Immediate { dst_compute: false },
                     ) {
-                        // SAFETY: restore scratch buffer to UNORDERED_ACCESS between commands.
-                        unsafe {
-                            l.ResourceBarrier(&[transition(
-                                &bufs.out_buf,
-                                crate::host::emu_read_state(),
-                                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                            )]);
+                            // SAFETY: restore scratch buffer to UNORDERED_ACCESS between commands.
+                            unsafe {
+                                l.ResourceBarrier(&[transition(
+                                    &bufs.out_buf,
+                                    crate::host::emu_read_state(),
+                                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                )]);
+                            }
+                            return false;
                         }
-                        return false;
                     }
-                }
+                drop(_pp_bind);
+                let _pp_record = crate::prep_parts::Scope::plain(crate::prep_parts::Part::SubEmuRecord);
                 list.twins_written();
                 self.set_target_states(list);
                 #[cfg(feature = "diagnostics")]
-                list.note_op(|| {
-                    self.op_text(
-                        format!("emulated indirect mesh max {max} at {arguments:#x}"),
-                        false,
-                    )
-                });
+                    list.note_op(|| {
+                        self.op_text(
+                            format!("emulated indirect mesh max {max} at {arguments:#x}"),
+                            false,
+                        )
+                    });
                 self.mesh_scissor(list, true);
                 // SAFETY: open list with pass-through VS SRV, pre-clamped DrawArguments at `at + draw_sub`.
                 unsafe {
@@ -9156,6 +9320,35 @@ fn hash_table_fast64(table: u64, n: u32) -> u64 {
         h = (h.rotate_left(5) ^ w ^ (u64::from(c) << 13)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
     h ^ (h >> 32)
+}
+
+/// Whether the first upload of `texture` at `index` may go on the ahead
+/// queue: a fresh pool texture the slot has not made yet.
+fn ahead_candidate(
+    shows_other: bool,
+    baking: bool,
+    heap: &crate::descriptor::Heap,
+    host: &crate::descriptor::host::HostHeap,
+    index: u32,
+    texture: Option<&ID3D12Resource>,
+) -> bool {
+    !shows_other
+        && !baking
+        && heap.handle(index).is_some_and(|handle| !host.texture_slot_made_from(index, handle))
+        && texture.is_some_and(crate::pool::fresh)
+}
+
+/// Whether two descriptor tables hold identical record words in every slot
+/// (the verify stage of two-stage content dedup).
+fn slots_equal(a: u64, b: u64, n: u32) -> bool {
+    (0..n).all(|k| {
+        let off = u64::from(k) * 32;
+        // SAFETY: descriptor slots in title memory.
+        unsafe {
+            ((a + off) as *const [u32; 3]).read_unaligned()
+                == ((b + off) as *const [u32; 3]).read_unaligned()
+        }
+    })
 }
 
 /// A hash of records' words: 128 bits (`(self.0, self.1)`), keeping `self.0`

@@ -263,6 +263,24 @@ pub fn use_translations(dir: PathBuf) {
     crate::shader_cache::use_shader_cache(dir);
 }
 
+/// Keeps the pipelines this process makes in the host pipeline library in
+/// `dir`: [`make`] stores each into it, [`save_library`] writes it out.
+pub fn use_library(dir: PathBuf) {
+    super::library::use_pipeline_cache(dir);
+}
+
+/// Removes the saved pipeline library in `dir` so the next [`make`] opens
+/// an empty one and compiles and stores every pipeline again.
+pub fn reset_library(dir: &Path) {
+    super::library::reset(dir);
+}
+
+/// Saves the pipelines stored in the host pipeline library since the last
+/// save, atomically.
+pub fn save_library() -> Result<(), String> {
+    super::library::save(true)
+}
+
 /// Makes the host pipelines of those of `which` (numbers in the file) and
 /// lets each go again: the driver's cache on disk keeps them. `each` is told
 /// the number before, and what came of it after: milliseconds and whether

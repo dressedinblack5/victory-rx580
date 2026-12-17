@@ -70,11 +70,11 @@ pub(crate) fn beside_on() -> bool {
 /// Whether copy-back landing prepares `CardLanding`/`BackLanding` once per
 /// shadow, reuses thread-local scratch (`Notes`, `Batch`, `parts`, `addressed`),
 /// scales job size by worker count, and coalesces contiguous 4 KiB direct
-/// `watch::landing` spans (`VICTORY_LAND_COALESCE=1`, default OFF; ported from
-/// `cool_fox` PR #195 commit `ddedaddb` by `ending3729`).
+/// `watch::landing` spans (default ON; `VICTORY_LAND_COALESCE=0` turns it off).
+/// Ported from `cool_fox` PR #195 commit `ddedaddb` by `ending3729`.
 pub(crate) fn coalesce_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_LAND_COALESCE").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_LAND_COALESCE").is_none_or(|v| v != "0"))
 }
 
 /// Since the last frame-rate line (when `VICTORY_LAND_COALESCE=1`):

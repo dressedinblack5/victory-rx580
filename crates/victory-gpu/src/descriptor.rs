@@ -560,10 +560,13 @@ pub(crate) fn sync_heaps() {
             // Renderer port #2: the slots the title's patched stores and our
             // calls marked, in place of the changed pages; and a few of the
             // pages the watch says were written, looked at whole.
+            let mut marked: Vec<(usize, usize)> = Vec::new();
             let phase = crate::timeline::span("the heaps' records: the marks taken (renderer port 2)");
             for (first, n) in crate::port_descriptors::take(start).unwrap_or_default() {
                 let from = start as usize + first as usize * step as usize;
-                parts.push((from, from + n as usize * step as usize, false));
+                let to = from + n as usize * step as usize;
+                marked.push((from, to));
+                parts.push((from, to, false));
             }
             phase.end();
             if crate::port_descriptors::ask_due(frame) {
@@ -574,8 +577,18 @@ pub(crate) fn sync_heaps() {
                 spent[0] += since(began);
                 crate::port_descriptors::asked(&taken);
             }
+            let mut free: Vec<(usize, usize)> = Vec::new();
             for page in crate::port_descriptors::to_check(frame) {
-                parts.push((page.max(start as usize), (page + crate::watch::PAGE).min(end as usize), true));
+                free.clear();
+                crate::port_descriptors::uncovered(
+                    page.max(start as usize),
+                    (page + crate::watch::PAGE).min(end as usize),
+                    &marked,
+                    &mut free,
+                );
+                for &(from, to) in &free {
+                    parts.push((from, to, true));
+                }
             }
         } else {
             let began = std::time::Instant::now();
@@ -682,7 +695,7 @@ pub(crate) fn sync_heaps() {
                     {
                         // Renderer port #2's fallback: what no mark told of
                         // (CBV-over-CBV overwrites may skip MARKS under surgical recomp).
-                        crate::port_descriptors::missed(index, start + u64::from(index) * step, !samplers && word(0) == VIEW_TAG, host.copied_tabled(index, frame));
+                        crate::port_descriptors::missed(index, start + u64::from(index) * step, !samplers && word(0) == VIEW_TAG, host.copied_tabled(index, frame), word(2) >> KIND_SHIFT);
                     }
                     if !samplers && word(0) == VIEW_TAG {
                         // A draw's own table: the draw makes what it
@@ -1580,18 +1593,36 @@ fn words_for(view: View) -> [u32; 2] {
 fn views_read() -> std::sync::RwLockReadGuard<'static, Views> {
     match VIEWS.try_read() {
         Ok(g) => g,
-        Err(_) => crate::prep_parts::rec_wait(crate::prep_parts::Part::RecWaitDesc, || {
-            VIEWS.read().unwrap_or_else(|e| e.into_inner())
-        }),
+        Err(_) => {
+            #[cfg(windows)]
+            {
+                crate::prep_parts::rec_wait(crate::prep_parts::Part::RecWaitDesc, || {
+                    VIEWS.read().unwrap_or_else(|e| e.into_inner())
+                })
+            }
+            #[cfg(not(windows))]
+            {
+                VIEWS.read().unwrap_or_else(|e| e.into_inner())
+            }
+        }
     }
 }
 
 fn views_write() -> std::sync::RwLockWriteGuard<'static, Views> {
     match VIEWS.try_write() {
         Ok(g) => g,
-        Err(_) => crate::prep_parts::rec_wait(crate::prep_parts::Part::RecWaitDesc, || {
-            VIEWS.write().unwrap_or_else(|e| e.into_inner())
-        }),
+        Err(_) => {
+            #[cfg(windows)]
+            {
+                crate::prep_parts::rec_wait(crate::prep_parts::Part::RecWaitDesc, || {
+                    VIEWS.write().unwrap_or_else(|e| e.into_inner())
+                })
+            }
+            #[cfg(not(windows))]
+            {
+                VIEWS.write().unwrap_or_else(|e| e.into_inner())
+            }
+        }
     }
 }
 

@@ -73,9 +73,31 @@ pub(crate) enum Part {
     RecWaitDesc = 37,
     RecWaitPool = 38,
     RecWaitAlloc = 39,
+
+    // Sub-parts inside `dispatch_emulated_mesh` (orthogonal).
+    SubEmuSetup = 40,
+    SubEmuBind = 41,
+    SubEmuRecord = 42,
+    SubEmuIndirect = 43,
+    SubEmuKeep = 44,
+    SubEmuIndSetup = 45,
+    SubEmuPacked = 46,
+    SubEmuWindow = 47,
+    SubEmuSingle = 48,
+    SubEmuIndPre = 49,
+    SubEmuPackedCall = 50,
+    SubEmuIndTail = 51,
+    SubEmuSingleFast = 52,
+    SubEmuFallback = 53,
+    SubEmuSingleSetup = 54,
+    SubEmuSingleBind = 55,
+    SubEmuSingleRec = 56,
+    SubEmuRecSets = 57,
+    SubEmuRecKeep = 58,
+    SubEmuRecPush = 59,
 }
 
-const COUNT: usize = 40;
+const COUNT: usize = 60;
 
 /// Per-frame `State::tables()` activity counts when `VICTORY_PREP_PARTS=1`:
 /// `[fresh_hits, fresh_misses, slots_total, listed_hits, listed_misses]`.
@@ -423,6 +445,26 @@ pub(crate) fn line(frames: f64) {
     let sub_emu_flush = ms(Part::SubEmuFlush);
     let sub_emu_clamp = ms(Part::SubEmuClamp);
     let sub_early_tex = ms(Part::SubEarlyTex);
+    let sub_emu_setup = ms(Part::SubEmuSetup);
+    let sub_emu_bind = ms(Part::SubEmuBind);
+    let sub_emu_record = ms(Part::SubEmuRecord);
+    let sub_emu_indirect = ms(Part::SubEmuIndirect);
+    let sub_emu_keep = ms(Part::SubEmuKeep);
+    let sub_emu_ind_setup = ms(Part::SubEmuIndSetup);
+    let sub_emu_packed = ms(Part::SubEmuPacked);
+    let sub_emu_window = ms(Part::SubEmuWindow);
+    let sub_emu_single = ms(Part::SubEmuSingle);
+    let sub_emu_ind_pre = ms(Part::SubEmuIndPre);
+    let sub_emu_packed_call = ms(Part::SubEmuPackedCall);
+    let sub_emu_ind_tail = ms(Part::SubEmuIndTail);
+    let sub_emu_single_fast = ms(Part::SubEmuSingleFast);
+    let sub_emu_fallback = ms(Part::SubEmuFallback);
+    let sub_emu_single_setup = ms(Part::SubEmuSingleSetup);
+    let sub_emu_single_bind = ms(Part::SubEmuSingleBind);
+    let sub_emu_single_rec = ms(Part::SubEmuSingleRec);
+    let sub_emu_rec_sets = ms(Part::SubEmuRecSets);
+    let sub_emu_rec_keep = ms(Part::SubEmuRecKeep);
+    let sub_emu_rec_push = ms(Part::SubEmuRecPush);
 
     tracing::info!(
         "prep parts per frame (VICTORY_PREP_PARTS=1): \
@@ -434,7 +476,7 @@ pub(crate) fn line(frames: f64) {
     tracing::info!(
         "rec parts per frame (VICTORY_PREP_PARTS=1): \
          state {rec_state:.1} (reset {st_reset:.1}, closeWait {st_close_wait:.1}, close {st_close:.1}, targets {st_targets:.1}, barriers {st_barriers:.1}, copies {st_copies:.1}, other {st_other:.1}) | \
-         draws/bind: tables {sub_tables:.1}, bindOther {sub_bind_other:.1}, emuFlush {sub_emu_flush:.1}, emuClamp {sub_emu_clamp:.1}, earlyTex {sub_early_tex:.1}"
+         draws/bind: tables {sub_tables:.1}, bindOther {sub_bind_other:.1}, emuFlush {sub_emu_flush:.1}, emuClamp {sub_emu_clamp:.1}, emuSetup {sub_emu_setup:.1}, emuBind {sub_emu_bind:.1}, emuRecord {sub_emu_record:.1}, emuIndirect {sub_emu_indirect:.1}, emuKeep {sub_emu_keep:.1}, emuIndSetup {sub_emu_ind_setup:.1}, emuPacked {sub_emu_packed:.1}, emuWindow {sub_emu_window:.1}, emuSingle {sub_emu_single:.1}, emuIndPre {sub_emu_ind_pre:.1}, emuPackedCall {sub_emu_packed_call:.1}, emuIndTail {sub_emu_ind_tail:.1}, emuSingleFast {sub_emu_single_fast:.1}, emuFallback {sub_emu_fallback:.1}, emuSingleSetup {sub_emu_single_setup:.1}, emuSingleBind {sub_emu_single_bind:.1}, emuSingleRec {sub_emu_single_rec:.1}, emuRecSets {sub_emu_rec_sets:.1}, emuRecKeep {sub_emu_rec_keep:.1}, emuRecPush {sub_emu_rec_push:.1}, earlyTex {sub_early_tex:.1}"
     );
     let tbl_direct = ms(Part::TblDirect);
     let tbl_hash = ms(Part::TblHash);

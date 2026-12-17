@@ -1412,7 +1412,7 @@ fn spawn_worker(screens_only: bool) -> bool {
                 if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
                     drained();
                 } else {
-                    super::library::save(false);
+                    let _ = super::library::save(false);
                 }
             }
         });
@@ -1439,7 +1439,7 @@ fn drained() {
             "host pipelines all made"
         );
     }
-    super::library::save(false);
+    let _ = super::library::save(false);
 }
 
 #[cfg(test)]

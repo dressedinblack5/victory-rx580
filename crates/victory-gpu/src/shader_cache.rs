@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -149,12 +149,12 @@ struct ShaderPack {
 impl ShaderPack {
     fn open(dir: &Path) -> std::io::Result<Self> {
         let path = dir.join(PACK_FILE);
-        let writer_file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let writer_file = OpenOptions::new().read(true).write(true).create(true).open(&path)?;
         let reader = File::open(&path)?;
         let file_len = reader.metadata()?.len();
 
         #[cfg(windows)]
-        let mapped = MappedRead::open(&path);
+        let mut mapped = MappedRead::open(&path);
 
         let mut index = HashMap::new();
         let mut valid_end = 0u64;
@@ -166,7 +166,7 @@ impl ShaderPack {
                 let len = u32::from_le_bytes([data[at + 32], data[at + 33], data[at + 34], data[at + 35]]) as usize;
                 let payload_start = at + 36;
                 let Some(record_end) = payload_start.checked_add(len) else { break };
-                if record_end > data.len() {
+                if record_end > data.len() || len < 4 || &data[payload_start..payload_start + 4] != b"VSH3" {
                     break;
                 }
                 let mut key = [0u8; 32];
@@ -189,9 +189,17 @@ impl ShaderPack {
             let mut hdr = [0u8; 36];
             while r.read_exact(&mut hdr).is_ok() {
                 let len = u32::from_le_bytes([hdr[32], hdr[33], hdr[34], hdr[35]]);
+                if len < 4 {
+                    break;
+                }
                 let payload_start = at + 36;
                 let Some(record_end) = payload_start.checked_add(u64::from(len)) else { break };
-                if record_end > file_len || r.seek_relative(i64::from(len)).is_err() {
+                let mut magic = [0u8; 4];
+                if record_end > file_len
+                    || r.read_exact(&mut magic).is_err()
+                    || magic != *b"VSH3"
+                    || r.seek_relative(i64::from(len - 4)).is_err()
+                {
                     break;
                 }
                 let mut key = [0u8; 32];
@@ -202,17 +210,30 @@ impl ShaderPack {
             valid_end = at;
         }
 
-        let eof = file_len.max(valid_end);
+        if valid_end < file_len {
+            tracing::warn!(
+                dropped = file_len - valid_end,
+                "packed shader cache had an invalid tail; truncated"
+            );
+            // Windows refuses SetEndOfFile while a view of the file is mapped.
+            #[cfg(windows)]
+            drop(mapped);
+            writer_file.set_len(valid_end)?;
+            #[cfg(windows)]
+            {
+                mapped = MappedRead::open(&path);
+            }
+        }
         tracing::info!(
             entries = index.len(),
-            bytes = file_len,
+            bytes = valid_end,
             "packed shader cache ready"
         );
         Ok(Self {
             #[cfg(windows)]
             mapped,
             reader,
-            writer: Mutex::new((writer_file, eof)),
+            writer: Mutex::new((writer_file, valid_end)),
             index: RwLock::new(index),
         })
     }
@@ -277,8 +298,8 @@ impl ShaderPack {
         record.extend_from_slice(&len.to_le_bytes());
         record.extend_from_slice(payload);
         let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-        let start = w.0.metadata().map_or(w.1, |m| m.len());
-        if w.0.write_all(&record).is_ok() {
+        let start = w.1;
+        if w.0.seek(SeekFrom::Start(start)).is_ok() && w.0.write_all(&record).is_ok() {
             let payload_off = start + 36;
             w.1 = start + record.len() as u64;
             drop(w);
@@ -391,6 +412,12 @@ fn build() -> [u8; 32] {
         // on, as above.
         if victory_shader::emit::table_slot_words() {
             bytes.extend_from_slice(b"VICTORY_TABLE_SLOT_WORDS=1");
+        }
+        // Raw view shifts (`VICTORY_TWIN_SHIFT`, on by default): unaligned raw
+        // twins stay on the 16 bytes below and accesses add the shift. Only
+        // when on, so off keeps the old key.
+        if victory_shader::emit::twin_shift_on() {
+            bytes.extend_from_slice(b"VICTORY_TWIN_SHIFT=1");
         }
         bytes
     });

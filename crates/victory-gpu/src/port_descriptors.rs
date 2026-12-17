@@ -104,6 +104,7 @@ struct Adopted {
     slots: &'static [AtomicU8],
     chunks: &'static [AtomicU8],
     writers: &'static [AtomicUsize],
+    slot_writers: &'static [AtomicUsize],
 }
 
 static ADOPTED: std::sync::RwLock<Option<Adopted>> = std::sync::RwLock::new(None);
@@ -128,7 +129,8 @@ fn adopt_now(start: u64, count: u32) -> bool {
     let chunks = leak(count.div_ceil(CHUNK));
     let writers_len = (count * 32).div_ceil(1 << 16);
     let writers: &'static [AtomicUsize] = Box::leak((0..writers_len).map(|_| AtomicUsize::new(0)).collect());
-    let leaked_bytes = (count + count.div_ceil(CHUNK) + writers_len * size_of::<AtomicUsize>()) as u64;
+    let slot_writers: &'static [AtomicUsize] = Box::leak((0..count).map(|_| AtomicUsize::new(0)).collect());
+    let leaked_bytes = (count + count.div_ceil(CHUNK) + (writers_len + count) * size_of::<AtomicUsize>()) as u64;
     LEAKED[0].fetch_add(1, Relaxed);
     LEAKED[1].fetch_add(leaked_bytes, Relaxed);
     MARKS.slots.store(slots.as_ptr().cast_mut(), Release);
@@ -136,7 +138,7 @@ fn adopt_now(start: u64, count: u32) -> bool {
     MARKS.start.store(start, Release);
     // Last: a store that sees a length sees the rest.
     MARKS.len.store(count as u64 * 32, Release);
-    *adopted = Some(Adopted { start, count, slots, chunks, writers });
+    *adopted = Some(Adopted { start, count, slots, chunks, writers, slot_writers });
     tracing::info!(
         start = format_args!("{start:#x}"),
         count,
@@ -233,6 +235,23 @@ pub(crate) fn take(start: u64) -> Option<Vec<(u32, u32)>> {
     if n > 0 {
         fence(SeqCst);
     }
+    {
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        pending.retain_mut(|p| {
+            let taken = runs.iter().any(|&(at, len)| p.index >= at && p.index - at < len);
+            if taken || marked(a, p.index) {
+                // The writer told of its slot after the fallback had looked.
+                CHECKED[3].fetch_add(1, Relaxed);
+                return false;
+            }
+            if p.age >= 2 {
+                report(p);
+                return false;
+            }
+            p.age += 1;
+            true
+        });
+    }
     TAKEN[0].fetch_add(n, Relaxed);
     TAKEN[1].fetch_add(1, Relaxed);
     TAKEN[2].fetch_add(began.elapsed().as_nanos() as u64, Relaxed);
@@ -249,6 +268,9 @@ pub(crate) fn faulted(at: usize, rip: usize) {
     if let Some(a) = adopted.as_ref() {
         let off = (at as u64).wrapping_sub(a.start);
         if let Some(w) = a.writers.get((off >> 16) as usize) {
+            w.store(rip, Relaxed);
+        }
+        if let Some(w) = a.slot_writers.get((off >> 5) as usize) {
             w.store(rip, Relaxed);
         }
     }
@@ -302,6 +324,31 @@ pub(crate) fn asked(ranges: &[(usize, usize)]) {
     }
 }
 
+/// The parts of `[from, to)` outside `covered` (sorted, disjoint ranges), in
+/// order. The fallback uses this so its pages do not race the marked runs
+/// that were already taken (whose marks are now cleared).
+pub(crate) fn uncovered(from: usize, to: usize, covered: &[(usize, usize)], out: &mut Vec<(usize, usize)>) {
+    let mut at = from;
+    for &(lo, hi) in covered {
+        if hi <= at {
+            continue;
+        }
+        if lo >= to {
+            break;
+        }
+        if lo > at {
+            out.push((at, lo.min(to)));
+        }
+        at = at.max(hi);
+        if at >= to {
+            return;
+        }
+    }
+    if at < to {
+        out.push((at, to));
+    }
+}
+
 /// The pages to look at whole this frame (once a frame; none after).
 pub(crate) fn to_check(frame: u64) -> Vec<usize> {
     let mut f = FALLBACK.lock().unwrap_or_else(|e| e.into_inner());
@@ -325,7 +372,7 @@ pub(crate) fn to_check(frame: u64) -> Vec<usize> {
 
 /// The fallback found slot `index` (at `handle`) with a new record: a view
 /// record that no mark told of is counted and said.
-pub(crate) fn missed(index: u32, handle: u64, view: bool, tabled: bool) {
+pub(crate) fn missed(index: u32, handle: u64, view: bool, tabled: bool, kind: u32) {
     if !view {
         CHECKED[2].fetch_add(1, Relaxed);
         return;
@@ -341,20 +388,55 @@ pub(crate) fn missed(index: u32, handle: u64, view: bool, tabled: bool) {
         CHECKED[3].fetch_add(1, Relaxed);
         return;
     }
-    let n = CHECKED[1].fetch_add(1, Relaxed);
-    MISSED_ALL.fetch_add(1, Relaxed);
+    let exact = a.slot_writers.get(index as usize).map_or(0, |w| w.load(Relaxed));
     let rip = a.writers.get(((handle - a.start) >> 16) as usize).map_or(0, |w| w.load(Relaxed));
     let (base, size) = (IMAGE[0].load(Relaxed), IMAGE[1].load(Relaxed));
-    let writer = if rip >= base && rip < base + size { format!("title+{:#x}", rip - base) } else if rip != 0 { format!("{rip:#x} (not the title's)") } else { "not known (no fault on its block)".into() };
+    let name = |rip: usize| {
+        if rip >= base && rip < base + size {
+            format!("title+{:#x}", rip - base)
+        } else if rip != 0 {
+            format!("{rip:#x} (not the title's)")
+        } else {
+            "not known (no fault on its block)".into()
+        }
+    };
+    let writer = if exact != 0 {
+        format!("{} (slot)", name(exact))
+    } else if rip != 0 {
+        format!("{} (block)", name(rip))
+    } else {
+        name(0)
+    };
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    pending.push(Missed { index, handle, kind, writer, age: 0 });
+}
+
+/// A view record the fallback found changed and not marked; it may be a
+/// writer's record whose mark is set just after the record lands, so it is
+/// only reported once a later take has not found its slot marked or taken.
+struct Missed {
+    index: u32,
+    handle: u64,
+    kind: u32,
+    writer: String,
+    age: u8,
+}
+
+static PENDING: std::sync::Mutex<Vec<Missed>> = std::sync::Mutex::new(Vec::new());
+
+fn report(p: &Missed) {
+    let n = CHECKED[1].fetch_add(1, Relaxed);
+    MISSED_ALL.fetch_add(1, Relaxed);
     {
         let mut by = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
-        *by.entry(writer.clone()).or_default() += 1;
+        *by.entry(p.writer.clone()).or_default() += 1;
     }
     if n < 20 || n.is_power_of_two() {
         tracing::warn!(
-            slot = index,
-            handle = format_args!("{handle:#x}"),
-            %writer,
+            slot = p.index,
+            handle = format_args!("{:#x}", p.handle),
+            kind = p.kind,
+            writer = %p.writer,
             "renderer port 2: a view record in the title's heap that no store told of (found by the fallback; made now)"
         );
     }
@@ -405,27 +487,39 @@ unsafe fn copied(to: *mut u8, from: *const u8, n: usize, real: usize) -> *mut u8
     // SAFETY: by the caller.
     let out = unsafe { real(to, from, n) };
     let len = MARKS.len.load(Acquire);
-    if len != 0 && n >= 4 {
+    if len != 0 {
         let start = MARKS.start.load(Relaxed);
-        let (lo, hi) = ((to as u64).max(start), (to as u64 + n as u64).min(start + len));
-        if lo < hi {
+        if let Some((first, last)) = copy_slots(start, len, to as u64, n) {
             COPIES[0].fetch_add(1, Relaxed);
-            // Each slot whose first word now lies in the copy and is a view's.
-            let mut slot = (lo - start).div_ceil(32);
             let mut marked = 0;
-            while start + slot * 32 + 4 <= hi {
-                let at = start + slot * 32;
-                // SAFETY: just written by the copy, inside the heap.
+            for slot in first..=last {
+                let at = start + slot as u64 * 32;
+                // SAFETY: slot lies inside the heap, whose length covers its first word.
                 if unsafe { (at as *const u32).read_unaligned() } == crate::descriptor::VIEW_TAG {
-                    mark_slot(slot as usize);
+                    mark_slot(slot);
                     marked += 1;
                 }
-                slot += 1;
             }
             COPIES[1].fetch_add(marked, Relaxed);
         }
     }
     out
+}
+
+/// The inclusive slot range `[first, last]` of a copy `[to, to + n)` overlapping
+/// the heap `[start, start + len)`, if any. Covers every slot touched, including
+/// a partial copy into the middle of a slot.
+fn copy_slots(start: u64, len: u64, to: u64, n: usize) -> Option<(usize, usize)> {
+    if len == 0 || n == 0 {
+        return None;
+    }
+    let end = start.saturating_add(len);
+    let hi = to.saturating_add(n as u64).min(end);
+    let lo = to.max(start);
+    if lo >= hi {
+        return None;
+    }
+    Some((((lo - start) / 32) as usize, ((hi - 1 - start) / 32) as usize))
 }
 
 /// Marks slot `slot` of the marked heap (in it: checked by the caller).
@@ -545,5 +639,33 @@ mod tests {
         mark(start + 5 * 32);
         assert!(take(start).is_none());
         assert_eq!(MARKS.len.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn uncovered_parts_leave_out_the_marked_runs() {
+        let mut out = Vec::new();
+        uncovered(0, 100, &[(10, 20), (40, 60), (90, 120)], &mut out);
+        assert_eq!(out, [(0, 10), (20, 40), (60, 90)]);
+        out.clear();
+        uncovered(15, 25, &[(10, 20), (30, 40)], &mut out);
+        assert_eq!(out, [(20, 25)]);
+        out.clear();
+        uncovered(10, 20, &[(10, 20)], &mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_copy_touches_every_slot_over_any_of_its_bytes() {
+        let start = 0x1000_0000u64;
+        let len = 32 * 10;
+        assert_eq!(copy_slots(start, len, start, 0), None);
+        assert_eq!(copy_slots(start, len, start - 1, 1), None);
+        assert_eq!(copy_slots(start, len, start + len, 1), None);
+        assert_eq!(copy_slots(start, len, start, 1), Some((0, 0)));
+        assert_eq!(copy_slots(start, len, start + 5, 1), Some((0, 0)));
+        assert_eq!(copy_slots(start, len, start + 31, 2), Some((0, 1)));
+        assert_eq!(copy_slots(start, len, start + 32, 12), Some((1, 1)));
+        assert_eq!(copy_slots(start, len, start + 32 + 20, 24), Some((1, 2)));
+        assert_eq!(copy_slots(start, len, start + len - 1, 40), Some((9, 9)));
     }
 }

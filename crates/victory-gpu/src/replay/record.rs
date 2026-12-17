@@ -841,6 +841,20 @@ pub(crate) fn from_env(device: &ID3D12Device) {
 /// Starts the recorder (once a process) and hooks `device`, which must have
 /// made nothing the frame will use. Where the capture will be.
 pub fn start(settings: Settings, device: &ID3D12Device) -> std::io::Result<PathBuf> {
+    // List vtable shims crash VKD3D-Proton command lists at their first
+    // submitted frame under Wine; refuse instead of taking the game down.
+    {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+        static WINE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| unsafe {
+            let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            !ntdll.is_null() && GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()).is_some()
+        });
+        if *WINE {
+            return Err(std::io::Error::other(
+                "frame recorder unavailable under Wine (VKD3D list shims crash d3d12core)",
+            ));
+        }
+    }
     let r = Recorder::new(settings)?;
     let folder = r.folder.clone();
     if RECORDER.set(r).is_err() {
@@ -1923,6 +1937,13 @@ unsafe extern "system" fn execute(this: Ptr, n: u32, lists: *const Ptr) {
             return go();
         }
         let all = std::slice::from_raw_parts(lists, n as usize);
+        #[cfg(feature = "diagnostics")]
+        eprintln!(
+            "RECEXEC this={this:p} n={n} kind={kind} first={:p} dt={} vt={:#x}",
+            all.first().copied().unwrap_or(std::ptr::null_mut()),
+            hook::state::<QueueState>(this).kind,
+            hook::table(this)
+        );
         snap::submit(r, &borrow::<ID3D12CommandQueue>(this), all, go);
     }
 }

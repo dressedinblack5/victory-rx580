@@ -85,6 +85,30 @@ static BYTES: AtomicU64 = AtomicU64::new(0);
 /// Since the start: uploads, bytes, microseconds from the asking until the
 /// copy had run, the longest; askings turned down; waits of lists.
 static STATS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// RE probe (`VICTORY_TABLE_RE=1`): why ahead claims pass or turn down, per frame.
+/// [0] jobs made, [2] bytes cap, [3] tiled, [4] growth/holds/pool/host-wrote/alias,
+/// [5] flags/state/grown, [6] staging filter, [7] no workers.
+static CLAIM_STATS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+
+pub(crate) fn claim_line(frames: f64) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_TABLE_RE").is_some_and(|v| v != "0")) || frames <= 0.0 {
+        return;
+    }
+    let c: Vec<u64> = CLAIM_STATS.iter().map(|a| a.swap(0, Relaxed)).collect();
+    if c.iter().sum::<u64>() > 0 {
+        tracing::info!(
+            "ahead claim per frame (VICTORY_TABLE_RE=1): {:.0} made / {:.0} bytes-cap / {:.0} tiled / {:.0} growth-pool / {:.0} flags-state / {:.0} staging-filter / {:.0} no-workers",
+            c[0] as f64 / frames,
+            c[2] as f64 / frames,
+            c[3] as f64 / frames,
+            c[4] as f64 / frames,
+            c[5] as f64 / frames,
+            c[6] as f64 / frames,
+            c[7] as f64 / frames,
+        );
+    }
+}
 
 /// Takes the first upload of `resource`'s levels from `first` on, `there` of
 /// whose bytes are mapped (`u64::MAX`: not known). `None`: the list's.
@@ -93,7 +117,10 @@ pub(crate) fn take(resource: This, first: u32, there: u64) -> Option<Taken> {
 }
 
 fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
-    workers()?;
+    if workers().is_none() {
+        CLAIM_STATS[7].fetch_add(1, Relaxed);
+        return None;
+    }
     let turned_down = || {
         STATS[4].fetch_add(1, Relaxed);
         None
@@ -106,17 +133,25 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
     // (`VICTORY_RESIDENCY=1`: less on its way with 32 GiB of RAM or less,
     // none while commit is short.)
     let most = if crate::residency::limited_host_ram() { 32 << 20 } else { MOST };
+    if BYTES.load(Relaxed) >= most {
+        CLAIM_STATS[2].fetch_add(1, Relaxed);
+        return turned_down();
+    }
+    if copy.flags() & 0x7 != 0 || copy.state.load(Relaxed) != 0 || copy.grown.load(Relaxed) {
+        CLAIM_STATS[5].fetch_add(1, Relaxed);
+        return turned_down();
+    }
+    if copy.tiled.is_some() {
+        CLAIM_STATS[3].fetch_add(1, Relaxed);
+        return turned_down();
+    }
     if !crate::residency::allow_staging_growth(false)
-        || BYTES.load(Relaxed) >= most
-        || copy.flags() & 0x7 != 0
-        || copy.state.load(Relaxed) != 0
-        || copy.grown.load(Relaxed)
-        || copy.tiled.is_some()
         || copy.holds.lock().unwrap_or_else(|e| e.into_inner()).is_some()
         || !crate::pool::fresh(&copy.texture)
         || super::host_wrote(resource as usize)
         || crate::resource::alias_of(resource).is_some()
     {
+        CLAIM_STATS[4].fetch_add(1, Relaxed);
         return turned_down();
     }
     if copy.ahead.compare_exchange(NONE, PENDING, Relaxed, Relaxed).is_err() {
@@ -129,6 +164,7 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
         !s.on_demand && s.first == s.level0 && !s.uploaded.load(Relaxed) && s.once.load(Relaxed)
     }) else {
         copy.ahead.store(LISTED, Relaxed);
+        CLAIM_STATS[6].fetch_add(1, Relaxed);
         return turned_down();
     };
     if super::no_wait() && super::fill_unlocked() {
@@ -136,6 +172,7 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
     }
     let job = Arc::new(Job { staging, copy, asked: std::time::Instant::now(), then: Mutex::new(Some(Vec::new())) });
     BYTES.fetch_add(job.staging.read as u64, Relaxed);
+    CLAIM_STATS[0].fetch_add(1, Relaxed);
     ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner()).push((job.copy.serial, job.clone()));
     Some(Taken::New(job))
 }

@@ -1005,16 +1005,16 @@ pub(crate) fn bury_lag() -> u64 {
 }
 
 /// Whether retired D3D12 resources are dropped asynchronously on a bounded
-/// background reaper thread (`VICTORY_BURY_ASYNC=1`; off by default so main
-/// drops synchronously on landing). When enabled, wakes `victory-bury` every
-/// ~16 ms and still drains synchronously immediately on `critical_commit()`
-/// or when > 256 objects are pending.
+/// background reaper thread (default ON; `VICTORY_BURY_ASYNC=0` keeps them
+/// on landing). Wakes `victory-bury` every ~16 ms and still drains
+/// synchronously immediately on `critical_commit()` or when > 256 objects are
+/// pending.
 fn bury_async() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("VICTORY_BURY_ASYNC").is_some_and(|v| v == "1");
+        let on = std::env::var_os("VICTORY_BURY_ASYNC").is_none_or(|v| v != "0");
         if on {
-            tracing::info!("bounded async bury reaper active (VICTORY_BURY_ASYNC=1)");
+            tracing::info!("bounded async bury reaper active (VICTORY_BURY_ASYNC=0: drop on landing)");
         }
         on
     })
