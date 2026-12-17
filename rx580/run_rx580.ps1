@@ -38,7 +38,7 @@ $settings = @{
     INDIRECT_WINDOW = '1'; RELAY_COPY = '1'; PLACED_ORDER = '1'; INDIRECT_BATCH = '2'; MESH_BATCH = '8'; MESH_SLOT_MB = '32'; JOIN_PARTS = '16'
     CARD_AWAKE = '0'
     # 6 core CPU
-    MAP_THREADS = '1'; TITLE_HIGHEST = '-1'; THIN = '1'; THIN_THREADS = '4'; LAND_THREADS = '2'; PIPELINE_BOOK = '1'
+    MAP_THREADS = '1'; TITLE_HIGHEST = '-1'; THIN = '1'; THIN_THREADS = '4'; LAND_THREADS = '2'; PIPELINE_BOOK = '1'; ASK_SPREAD = '1'; PORT_JOURNAL = '1'
 }
 foreach ($k in $settings.Keys) { Set-Item "Env:VICTORY_$k" $settings[$k] }
 if (-not $Sound) { $env:VICTORY_AUDIO = 'off' }
@@ -50,12 +50,12 @@ if ($FidelityFxDir) { $env:VICTORY_FIDELITYFX_DIR = $FidelityFxDir }
 $patch = @('0x28d0d60=31c0c3:ffc9f7c1f7ffffff0f94c0c3')
 if (-not $KeepQuality) {
     # quality settings (the idea and most addresses are from ToLIManl/VIctory-Hydra's engine.rs, GPL-3.0-or-later):
-    # volumetrics 128, LOD scale 0.05, small object cull 3.5, vehicle LOD bias 1.5
+    # volumetrics 128, LOD scale 0.05, small object cull 7.0, vehicle LOD bias 3.0
     $patch += @(
         '0x1c9bea0=31c085c9b980000000c605c48b8b0601909090c4e279f7c9890582578b0683c007890d61578b0689055f578b06c3:31c085c9b980000000c605c48b8b06010f9fc0c4e279f7c9890582578b0683c007890d61578b0689055f578b06c3',
-        '0x224360a=b8cdcccc3d8905ebabf107c5f96ec090:c5fa1086d4000000c5fa1105e6abf107',
-        '0x2243651=c705f161600400006040909090909090:c5fa10860c010000c5fa1105eb616004',
-        '0x2243720=c70526d1d9060000c03f909090:c5fa108684010000e813bcca03',
+        '0x224360a=b8cdcc4c3d8905ebabf107c5f96ec090:c5fa1086d4000000c5fa1105e6abf107',
+        '0x2243651=c705f16160040000e040909090909090:c5fa10860c010000c5fa1105eb616004',
+        '0x2243720=c70526d1d90600004040909090:c5fa108684010000e813bcca03',
         '0x1df504d=c5f81105af913608:c5f81105ab913608'
     )
     # trees, water, reflections, terrain detail
@@ -105,6 +105,7 @@ New-Item -ItemType Directory -Force $state | Out-Null
 $skipFile = Join-Path $state 'skip.txt'
 if (-not (Test-Path (Join-Path $state 'modmenu.json'))) {
     $first = foreach ($k in 'bvhskin', 'sptrace', 'sprays', 'spfilter', 'spinject', 'killfx') { '%0'; Get-Content (Join-Path $PSScriptRoot "skip\skip_$k.txt") }
+    $first += '@w_skyline=0.01','@w_objects=0.25','@w_vehicles=0.5','@w_lights=0.25','@w_groupb=0.25','@w_groupd=0.25','@w_groupe=0.25','@ask_spread=1'
     Set-Content $skipFile $first
 }
 $env:VICTORY_SKIP_FILE = $skipFile

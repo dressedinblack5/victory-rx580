@@ -52,12 +52,16 @@ fn compile_shader_replacements() {
         return;
     }
 
-    let dxc = find_dxc().unwrap_or_else(|| {
-        panic!(
-            "shaders/replace has {} .hlsl file(s) but dxc.exe was not found (set DXC=<path>)",
-            hlsl_files.len()
-        )
-    });
+    let dxc = match find_dxc() {
+        Some(d) => d,
+        None => {
+            eprintln!(
+                "warning: shaders/replace has {} .hlsl file(s) but dxc.exe was not found (set DXC=<path>); skipping shader replacement compilation",
+                hlsl_files.len()
+            );
+            return;
+        }
+    };
     let has_dxil_dll = dxc.parent().is_some_and(|d| d.join("dxil.dll").is_file());
 
     // OUT_DIR is `<target>/<profile>/build/<pkg>-<hash>/out` -> 4 parents up is `<target>`.

@@ -319,17 +319,17 @@ class Menu : Form
         G(x9, "ao", "Ambient occlusion", "Soft dark in corners and creases. Off: no fps gain");
         G(x9, "farshadow", "Far shadows", "Shadows far away. Off: no fps gain", true);
         G(x9, "rt", "RT resolve", "Last step of ray-traced light. Off: no fps gain", true);
-        // Defaults (12-04): launcher quality patches (SimoQualityPatches): lod 0.1, small 3.5, vehicle 1.5;
+        // Defaults (12-16): launcher quality patches: lod 0.05, small 7.0, vehicle 3.0;
         // game step 67 = the title's own; WORLD x1 = the title's own; live values: engine defaults.
         // 12-08: the engine writes these three (live lines @lod_scale / @small_cull / @veh_cut, victory-gpu
         // title_tune.rs: value + the launcher patch's constant). The menu's own memory writes never stuck
         // (the value still read 3.5 after the menu set small object culling).
         all.Add(new Item { Page = m, Key = "lod", Live = "lod_scale", Name = "Object detail distance", Note = "How far trees, props and small details are drawn. HIGHER = more detail, slower", Steps = [0.05f, 0.1f, 0.15f, 0.25f, 0.35f, 0.5f, 0.75f, 1f, 1.5f] });
-        Def("1"); // v0.3.3 (12-07): launcher patch writes 1.0 now (was 0.1)
+        Def("0.05");
         all.Add(new Item { Page = m, Key = "small", Live = "small_cull", Name = "Small object culling", Note = "Hides small objects far away. HIGHER = more hidden, faster", Steps = [0.5f, 1f, 1.5f, 2f, 2.5f, 3.5f, 5f, 7f] });
-        Def("3.5");
+        Def("7");
         all.Add(new Item { Page = m, Key = "veh", Live = "veh_cut", Name = "Vehicle detail cut", Note = "Simpler car models far away. HIGHER = simpler cars, faster", Steps = [0f, 0.5f, 1f, 1.5f, 2f, 3f] });
-        Def("1.5");
+        Def("3");
         // 12-05: tree and imposter quality (game settings +0x178 / +0x180; the launcher forced both to low).
         // Tree setters 0x5eb7870 / 0x5ebb990 and imposter setter 0x5eb78d0 write these per level (tables read
         // from the exe). Low tree quality = trees drawn at 0.1 of the object distance (live test with the user:
@@ -362,12 +362,19 @@ class Menu : Form
         const string wd = "WORLD";
         void M(string key, string name, string note, int[] idx, params float[] s) { all.Add(new Item { Page = wd, Key = key, Name = name, Note = note, Mul = idx, Steps = s }); Def("x1"); }
         M("w_skyline", "Far city skyline", "The city outline far away. OFF = no far buildings, faster", new[] { 29 }, 0f, 0.01f, 0.05f, 0.25f, 0.5f, 1f, 2f);
+        Def("0.01");
         M("w_objects", "Trees and props", "How far trees and props show (on top of Object detail distance). LOWER = faster, more pop-in", new[] { 0, 11, 12, 13, 14, 15, 16, 17 }, 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f);
+        Def("0.25");
         M("w_vehicles", "Vehicles", "How far cars show. LOWER = faster, cars appear closer to you", new[] { 7 }, 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f);
+        Def("0.5");
         M("w_lights", "Light distance (test)", "How far lamps and car lights show. LOWER = faster, fewer lights far away", new[] { 1, 2 }, 0f, 0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f);
+        Def("0.25");
         M("w_groupb", "Ground and road detail (test)", "Test row, effect not known yet. Change it and tell us what you see", new[] { 3, 4, 5, 6, 8, 9, 10 }, 0f, 0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f);
+        Def("0.25");
         M("w_groupd", "Detail group D (test)", "Test row, effect not known yet. Change it and tell us what you see", new[] { 18, 19, 20, 21, 22, 23, 24, 25 }, 0f, 0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f);
+        Def("0.25");
         M("w_groupe", "Detail group E (test)", "Test row, effect not known yet. Change it and tell us what you see", new[] { 26, 27, 28, 30, 31 }, 0f, 0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f);
+        Def("0.25");
         L(i, "ambient", "Ambient light", "Light in shadows. HIGHER = brighter shadows", 0.3f, 0.6f, 0.8f, 1f, 1.3f, 1.6f, 2f, 3f);
         Def("1");
         L(i, "texmax", "Texture size limit", "Largest texture size. 1 = no limit. LOWER = blurrier, uses less video memory", 1f, 256f, 512f, 1024f, 2048f, 4096f);

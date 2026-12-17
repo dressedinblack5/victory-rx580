@@ -350,3 +350,76 @@ mod tests {
         assert!(format!("{error:#}").contains("worker unavailable"));
     }
 }
+
+/// Build the host D3D12 pipeline library from the known pipelines in-process
+/// (no worker processes: a compiler crash or hang in a pipeline ends this
+/// command). New pipelines are stored in the library and the library is saved
+/// atomically at the end.
+pub fn run_library(jobs: Option<usize>, used: bool, again: bool) -> Result<()> {
+    let cfg = victory_core::Config::load()?;
+    let pipeline_dir = cfg.cache_subdir("pipelines")?;
+    let shader_dir = cfg.cache_subdir("shaders")?;
+    known::use_translations(shader_dir);
+    known::use_library(pipeline_dir.clone());
+    if again {
+        known::reset_library(&pipeline_dir);
+    }
+
+    let keys = known::keys(&pipeline_dir);
+    let early = std::fs::read_to_string(pipeline_dir.join("early-pipelines.txt")).unwrap_or_default();
+    let early: HashSet<String> = early.lines().map(str::to_owned).collect();
+
+    let to_build: Vec<usize> = (0..keys.len())
+        .filter(|&n| {
+            let key = keys[n].as_str();
+            let early = early.contains(key);
+            (again || !early) && (!used || early)
+        })
+        .collect();
+
+    let threads = jobs
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()))
+        .max(1);
+    println!(
+        "{} pipelines known, {} to build in library, {threads} threads",
+        keys.len(),
+        to_build.len()
+    );
+
+    let processed = AtomicUsize::new(0);
+    let refused = Mutex::new(Vec::<String>::new());
+    let chunk = to_build.len().div_ceil(threads).max(1);
+    let total = to_build.len();
+    let (keys_ref, pipeline_dir_ref, processed_ref, refused_ref) =
+        (&keys, &pipeline_dir, &processed, &refused);
+    std::thread::scope(|s| {
+        for part in to_build.chunks(chunk) {
+            s.spawn(move || {
+                known::make(pipeline_dir_ref, part, move |n, came| {
+                    let Some((_ms, there)) = came else { return };
+                    let done = processed_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                    if !there {
+                        lock(refused_ref).push(keys_ref[n].clone());
+                    }
+                    if done.is_multiple_of(100) || done == total {
+                        println!("library: {done}/{total}");
+                    }
+                });
+            });
+        }
+    });
+
+    let refused = refused.into_inner().unwrap_or_else(|e| e.into_inner());
+    if refused.is_empty() {
+        println!("All {} pipelines added to library", total);
+    } else {
+        println!("{} pipelines refused by the host:", refused.len());
+        for key in &refused {
+            println!("  {key}");
+        }
+    }
+
+    known::save_library().map_err(anyhow::Error::msg)?;
+    println!("Pipeline library saved in {}", pipeline_dir.display());
+    Ok(())
+}

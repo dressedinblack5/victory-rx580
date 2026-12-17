@@ -293,22 +293,24 @@ pub fn run(
     // and mark port #2 active directly.
     #[cfg(windows)]
     if execute && victory_hle::port_descriptors::on() {
+        use victory_loader::descriptor_sites::{Hooked, SITES, apply, apply_placed_copy};
         let size = image.info().size_of_image as usize;
-        if recomp_applied.tables_active {
-            victory_hle::port_descriptors::hooked(
-                image.base(),
-                size,
-                victory_loader::descriptor_sites::SITES.len(),
-            );
+        let marks = victory_hle::port_descriptors::marks_address();
+        let mut patched = if recomp_applied.tables_active {
+            SITES.len()
         } else {
-            use victory_loader::descriptor_sites::{Hooked, SITES, apply};
             // SAFETY: the image stays mapped, nothing of it has run yet, and the
             // marks are a static.
-            let done = unsafe { apply(image.base(), size, victory_hle::port_descriptors::marks_address(), &SITES) };
+            let done = unsafe { apply(image.base(), size, marks, &SITES) };
             let patched = done.iter().filter(|d| **d == Hooked::Done).count();
             println!("renderer port 2: {patched} of {} descriptor record stores of the title patched", SITES.len());
-            victory_hle::port_descriptors::hooked(image.base(), size, patched);
+            patched
+        };
+        // SAFETY: as above; this site is outside the recompiled fillers.
+        if unsafe { apply_placed_copy(image.base(), size, marks) } == Hooked::Done {
+            patched += 1;
         }
+        victory_hle::port_descriptors::hooked(image.base(), size, patched);
     }
     // The frame rate (VICTORY_FRAME_INTERVAL_MS, off without it): our frame
     // clock ticks at that interval (victory-gpu), and the title is given

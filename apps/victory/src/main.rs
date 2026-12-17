@@ -141,6 +141,21 @@ enum Command {
         #[arg(long, hide = true)]
         these: Option<String>,
     },
+    /// Build the D3D12 pipeline library from all cached pipelines, so the
+    /// driver has them ready before a run needs one. Unlike `warm`, this
+    /// creates the pipeline library directly without spawning processes.
+    #[cfg(windows)]
+    WarmLibrary {
+        /// Worker threads (default: every logical core).
+        #[arg(long)]
+        jobs: Option<usize>,
+        /// Only pipelines earlier runs drew with.
+        #[arg(long)]
+        used: bool,
+        /// Also rebuild pipelines already in the library.
+        #[arg(long)]
+        again: bool,
+    },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
         exe: PathBuf,
@@ -231,6 +246,8 @@ fn main() -> Result<()> {
         Command::Shaders { paths, jobs, list } => translate::precompile(paths, jobs, list),
         #[cfg(windows)]
         Command::Warm { jobs, limit, again, used, these } => warm::run(jobs, limit, again, used, these),
+        #[cfg(windows)]
+        Command::WarmLibrary { jobs, used, again } => warm::run_library(jobs, used, again),
         Command::Run {
             exe,
             unimplemented,
