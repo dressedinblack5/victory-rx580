@@ -16,7 +16,10 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::atomic::{
+    AtomicBool, AtomicU8, AtomicU32, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::{Mutex, RwLock};
 
 /// Active readback classification mode:
@@ -123,7 +126,13 @@ impl AllocEntry {
     }
 
     #[inline(always)]
-    fn eligible_no_readback(self, mode: u8, dedicated_buf: bool, buf_start: u64, buf_len: u64) -> bool {
+    fn eligible_no_readback(
+        self,
+        mode: u8,
+        dedicated_buf: bool,
+        buf_start: u64,
+        buf_len: u64,
+    ) -> bool {
         if (self.cpu_access & 2) != 0 {
             // Explicitly CPU-readable: NEVER skip readback!
             return false;
@@ -134,7 +143,9 @@ impl AllocEntry {
                     && (self.page_isolated()
                         || (dedicated_buf
                             && self.start <= buf_start
-                            && buf_start.checked_add(buf_len).is_some_and(|e| self.end >= e)))
+                            && buf_start
+                                .checked_add(buf_len)
+                                .is_some_and(|e| self.end >= e)))
             }
             2 => true,
             _ => false,
@@ -185,7 +196,10 @@ pub fn mode() -> u8 {
 /// Registers a callback invoked every 5 seconds on `victory-gpu`'s meter thread
 /// with the number of frames elapsed in that window.
 pub fn register_periodic_log(cb: fn(f64)) {
-    PERIODIC_LOGS.lock().unwrap_or_else(|e| e.into_inner()).push(cb);
+    PERIODIC_LOGS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(cb);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +216,14 @@ struct Cached {
 }
 
 impl Cached {
-    const EMPTY: Self = Self { start: 0, end: 0, cpu_access: 0, heap_bits: 0, synced: false, valid: false };
+    const EMPTY: Self = Self {
+        start: 0,
+        end: 0,
+        cpu_access: 0,
+        heap_bits: 0,
+        synced: false,
+        valid: false,
+    };
 }
 
 #[derive(Clone, Copy)]
@@ -213,7 +234,11 @@ struct LocalCache {
 }
 
 impl LocalCache {
-    const EMPTY: Self = Self { epoch: 0, next: 0, entries: [Cached::EMPTY; 8] };
+    const EMPTY: Self = Self {
+        epoch: 0,
+        next: 0,
+        entries: [Cached::EMPTY; 8],
+    };
 }
 
 thread_local! {
@@ -250,7 +275,11 @@ fn cache_insert(entry: AllocEntry, epoch: u64) {
     let _ = CACHE.try_with(|cell| {
         let mut c = cell.get();
         if c.epoch != epoch {
-            c = LocalCache { epoch, next: 0, entries: [Cached::EMPTY; 8] };
+            c = LocalCache {
+                epoch,
+                next: 0,
+                entries: [Cached::EMPTY; 8],
+            };
         }
         let slot = c.next & 7;
         c.entries[slot] = Cached {
@@ -282,7 +311,13 @@ pub extern "system" fn on_alloc(addr: u64, len: u64, cpu_access: u8, heap_bits: 
         return;
     };
     let access = cpu_access & 3;
-    let entry = AllocEntry { start: addr, end, cpu_access: access, heap_bits, synced: false };
+    let entry = AllocEntry {
+        start: addr,
+        end,
+        cpu_access: access,
+        heap_bits,
+        synced: false,
+    };
 
     let mut map = ALLOCS.write().unwrap_or_else(|e| e.into_inner());
     let mut removed_any = false;
@@ -481,7 +516,10 @@ pub(crate) fn is_gpu_only_dedicated(start: u64, len: u64) -> bool {
         return entry.cpu_access == 0;
     }
     let map = ALLOCS.read().unwrap_or_else(|e| e.into_inner());
-    let hit = map.range(..=start).next_back().and_then(|(_, &e)| (e.end >= end).then_some(e));
+    let hit = map
+        .range(..=start)
+        .next_back()
+        .and_then(|(_, &e)| (e.end >= end).then_some(e));
     drop(map);
     if let Some(entry) = hit {
         cache_insert(entry, epoch);
@@ -638,7 +676,10 @@ pub(crate) fn skip_picked(start: u64, len: u64, dedicated_buf: bool) -> bool {
         return false;
     };
     let map = ALLOCS.read().unwrap_or_else(|e| e.into_inner());
-    let hit = map.range(..=start).next_back().and_then(|(_, &e)| (e.end >= end).then_some(e));
+    let hit = map
+        .range(..=start)
+        .next_back()
+        .and_then(|(_, &e)| (e.end >= end).then_some(e));
     drop(map);
     if let Some(entry) = hit
         && entry.eligible_no_readback(m, dedicated_buf, start, len)
@@ -665,7 +706,10 @@ pub(crate) fn skip_texture_readback(addr: u64) -> bool {
         Some(entry)
     } else {
         let map = ALLOCS.read().unwrap_or_else(|e| e.into_inner());
-        let found = map.range(..=addr).next_back().and_then(|(_, &e)| (e.end > addr).then_some(e));
+        let found = map
+            .range(..=addr)
+            .next_back()
+            .and_then(|(_, &e)| (e.end > addr).then_some(e));
         drop(map);
         if let Some(e) = found {
             cache_insert(e, epoch);
@@ -692,7 +736,10 @@ pub(crate) fn skip_texture_readback(addr: u64) -> bool {
 // Periodic 5-second telemetry (invoked from `host.rs` `Meter::frame`).
 
 pub(crate) fn log_five_seconds(frames: f64) {
-    let cbs: Vec<fn(f64)> = PERIODIC_LOGS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let cbs: Vec<fn(f64)> = PERIODIC_LOGS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     for cb in cbs {
         cb(frames);
     }
@@ -719,10 +766,14 @@ pub(crate) fn log_five_seconds(frames: f64) {
         p[7] as f64 / f,
         p[8] as f64 / f,
         p[9] as f64 / f,
-        lc[0], lb[0],
-        lc[1], lb[1],
-        lc[2], lb[2],
-        lc[3], lb[3],
+        lc[0],
+        lb[0],
+        lc[1],
+        lb[1],
+        lc[2],
+        lb[2],
+        lc[3],
+        lb[3],
     );
 }
 
@@ -766,16 +817,34 @@ mod tests {
         on_alloc(0xd8040_0000, 0x40000, 3, 1);
 
         // Page-isolated GPU-only skipped even inside a LOOSE window.
-        assert_eq!(filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000), WriteFilter::SkipAll);
+        assert_eq!(
+            filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000),
+            WriteFilter::SkipAll
+        );
         // Unaligned GPU-only: kept in a LOOSE window, skipped for a dedicated buffer.
-        assert_eq!(filter_gpu_write(0xd8010_0100, 0x800, false, 0xd8000_0000, 0x400000), WriteFilter::KeepWhole);
-        assert_eq!(filter_gpu_write(0xd8010_0100, 0x800, true, 0xd8010_0100, 0x800), WriteFilter::SkipAll);
+        assert_eq!(
+            filter_gpu_write(0xd8010_0100, 0x800, false, 0xd8000_0000, 0x400000),
+            WriteFilter::KeepWhole
+        );
+        assert_eq!(
+            filter_gpu_write(0xd8010_0100, 0x800, true, 0xd8010_0100, 0x800),
+            WriteFilter::SkipAll
+        );
         // CPU-write-only kept in Mode 1.
-        assert_eq!(filter_gpu_write(0xd8020_0000, 0x10000, true, 0xd8020_0000, 0x10000), WriteFilter::KeepWhole);
+        assert_eq!(
+            filter_gpu_write(0xd8020_0000, 0x10000, true, 0xd8020_0000, 0x10000),
+            WriteFilter::KeepWhole
+        );
         // CPU-readback ALWAYS kept.
-        assert_eq!(filter_gpu_write(0xd8030_0000, 0x4000, true, 0xd8030_0000, 0x4000), WriteFilter::KeepWhole);
+        assert_eq!(
+            filter_gpu_write(0xd8030_0000, 0x4000, true, 0xd8030_0000, 0x4000),
+            WriteFilter::KeepWhole
+        );
         // Unregistered ALWAYS kept.
-        assert_eq!(filter_gpu_write(0xd9999_0000, 0x4000, true, 0xd9999_0000, 0x4000), WriteFilter::KeepWhole);
+        assert_eq!(
+            filter_gpu_write(0xd9999_0000, 0x4000, true, 0xd9999_0000, 0x4000),
+            WriteFilter::KeepWhole
+        );
 
         // Texture readback filter: skips cpu_access 0 & 1, keeps 2, 3, and unknown.
         assert!(skip_texture_readback(0xd8000_0000));
@@ -786,7 +855,10 @@ mod tests {
 
         // Free invalidates cache immediately so re-use is never misclassified.
         on_free(0xd8000_0000);
-        assert_eq!(filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000), WriteFilter::KeepWhole);
+        assert_eq!(
+            filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000),
+            WriteFilter::KeepWhole
+        );
         assert!(!skip_texture_readback(0xd8000_0000));
     }
 
@@ -819,15 +891,24 @@ mod tests {
         reset(2);
 
         on_alloc(0xd6000_0000, 0x4000, 0, 1);
-        assert_eq!(filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000), WriteFilter::SkipAll);
+        assert_eq!(
+            filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000),
+            WriteFilter::SkipAll
+        );
 
         // Re-allocated as CPU-readback without prior on_free -> must self-heal!
         on_alloc(0xd6000_0000, 0x4000, 2, 1);
-        assert_eq!(filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000), WriteFilter::KeepWhole);
+        assert_eq!(
+            filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000),
+            WriteFilter::KeepWhole
+        );
 
         // Mode 2 skips cpu_access=1 (CPU-write only) readbacks too.
         on_alloc(0xd6010_0100, 0x200, 1, 1);
-        assert_eq!(filter_gpu_write(0xd6010_0100, 0x200, false, 0xd6000_0000, 0x400000), WriteFilter::SkipAll);
+        assert_eq!(
+            filter_gpu_write(0xd6010_0100, 0x200, false, 0xd6000_0000, 0x400000),
+            WriteFilter::SkipAll
+        );
     }
 
     #[test]

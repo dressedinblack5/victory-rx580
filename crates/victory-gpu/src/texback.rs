@@ -38,7 +38,9 @@ pub(crate) fn parallel() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var_os("VICTORY_TEXBACK_PARALLEL").is_some_and(|v| v == "1");
         if on {
-            tracing::info!("parallel zero-alloc texture readbacks active (VICTORY_TEXBACK_PARALLEL=1)");
+            tracing::info!(
+                "parallel zero-alloc texture readbacks active (VICTORY_TEXBACK_PARALLEL=1)"
+            );
         }
         on
     })
@@ -64,7 +66,10 @@ fn kinds() -> &'static [(u64, u32, u32)] {
             })
             .collect();
         if !kinds.is_empty() {
-            tracing::info!(?kinds, "textures of these kinds are copied back into title memory (VICTORY_TEXTURE_BACK)");
+            tracing::info!(
+                ?kinds,
+                "textures of these kinds are copied back into title memory (VICTORY_TEXTURE_BACK)"
+            );
         }
         kinds
     })
@@ -73,7 +78,9 @@ fn kinds() -> &'static [(u64, u32, u32)] {
 /// Whether title texture `resource` is of a kind copied back.
 pub(crate) fn wanted(resource: This) -> bool {
     let kinds = kinds();
-    if kinds.is_empty() || !crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k)) {
+    if kinds.is_empty()
+        || !crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k))
+    {
         return false;
     }
     // Surgical recomp [mem]: skip readback when the title explicitly allocated
@@ -107,7 +114,12 @@ fn note_linear_target(k: (u64, u32, u32)) {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if seen.len() < 64 && !seen.contains(&k) {
         seen.push(k);
-        tracing::info!(width = k.0, height = k.1, format = k.2, "linear render target kind seen (phone photo hunt)");
+        tracing::info!(
+            width = k.0,
+            height = k.1,
+            format = k.2,
+            "linear render target kind seen (phone photo hunt)"
+        );
     }
 }
 
@@ -171,7 +183,12 @@ pub(crate) fn trim_spare() {
 }
 
 fn track(owner: usize, at: usize, end: usize) -> Arc<Ticket> {
-    let ticket = Arc::new(Ticket { owner, at, end, valid: AtomicBool::new(true) });
+    let ticket = Arc::new(Ticket {
+        owner,
+        at,
+        end,
+        valid: AtomicBool::new(true),
+    });
     let mut tickets = TICKETS.write().unwrap_or_else(|e| e.into_inner());
     tickets.retain(|weak| weak.strong_count() != 0);
     tickets.push(Arc::downgrade(&ticket));
@@ -183,13 +200,18 @@ fn invalidate(matches: impl Fn(&Ticket) -> bool) {
     if !TRACKING.load(Ordering::Relaxed) {
         return;
     }
-    TICKETS.write().unwrap_or_else(|e| e.into_inner()).retain(|weak| {
-        let Some(ticket) = weak.upgrade() else { return false };
-        if matches(&ticket) {
-            ticket.valid.store(false, Ordering::Release);
-        }
-        true
-    });
+    TICKETS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|weak| {
+            let Some(ticket) = weak.upgrade() else {
+                return false;
+            };
+            if matches(&ticket) {
+                ticket.valid.store(false, Ordering::Release);
+            }
+            true
+        });
 }
 
 pub(crate) fn released(owner: usize) {
@@ -224,10 +246,16 @@ impl Target {
         }
         let end = at.checked_add(size).filter(|&end| at != 0 && end > at)?;
         let ticket = track(resource as usize, at, end);
-        Some(Self { copy, layout, ticket })
+        Some(Self {
+            copy,
+            layout,
+            ticket,
+        })
     }
 
-    pub(crate) fn owner(&self) -> usize { self.ticket.owner }
+    pub(crate) fn owner(&self) -> usize {
+        self.ticket.owner
+    }
 }
 
 /// The readback resources and the allocation the pixels belong to.
@@ -313,13 +341,17 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(&buffer) },
             Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: *footprint },
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                PlacedFootprint: *footprint,
+            },
         };
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: as above.
             pResource: unsafe { std::mem::transmute_copy(texture) },
             Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: i as u32 },
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                SubresourceIndex: i as u32,
+            },
         };
         // SAFETY: an open list; the texture is in the copy-source state.
         unsafe { list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
@@ -401,10 +433,17 @@ fn land_into(back: &Back, buffer: &ID3D12Resource, at: usize, size: usize, tiled
         let pitch = f.RowPitch as usize;
         let len = pitch * rows as usize * f.Depth as usize;
         // SAFETY: the subresource's part of the mapped buffer.
-        let linear = unsafe { std::slice::from_raw_parts(data.cast::<u8>().add(footprint.Offset as usize), len) };
-        if let Err(e) = back.layout.tile(tiled, mip, slice, linear, pitch, pitch * rows as usize) {
+        let linear = unsafe {
+            std::slice::from_raw_parts(data.cast::<u8>().add(footprint.Offset as usize), len)
+        };
+        if let Err(e) = back
+            .layout
+            .tile(tiled, mip, slice, linear, pitch, pitch * rows as usize)
+        {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled"));
+            ONCE.call_once(|| {
+                tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled")
+            });
             // SAFETY: mapped above.
             unsafe { buffer.Unmap(0, None) };
             return;
@@ -433,7 +472,10 @@ pub(crate) fn land(back: &Back) {
     if !back.ticket.valid.load(Ordering::Acquire) {
         let skipped = STALE.fetch_add(1, Ordering::Relaxed) + 1;
         if skipped.is_power_of_two() {
-            tracing::info!(skipped, "skipping texture readbacks whose title allocation changed");
+            tracing::info!(
+                skipped,
+                "skipping texture readbacks whose title allocation changed"
+            );
         }
         return;
     }
@@ -452,7 +494,6 @@ pub(crate) fn land(back: &Back) {
         land_into(back, buffer, at, size, &mut tiled);
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -483,7 +524,11 @@ mod tests {
 
     #[test]
     fn disjoint_ranges_detects_overlaps() {
-        assert!(ranges_disjoint(&[(0x1000, 0x2000), (0x2000, 0x3000), (0x5000, 0x6000)]));
+        assert!(ranges_disjoint(&[
+            (0x1000, 0x2000),
+            (0x2000, 0x3000),
+            (0x5000, 0x6000)
+        ]));
         assert!(!ranges_disjoint(&[(0x1000, 0x2000), (0x1800, 0x2800)]));
         assert!(!ranges_disjoint(&[(0x1000, 0x3000), (0x1200, 0x1400)]));
     }

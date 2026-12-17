@@ -15,7 +15,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 static PANEL_FORGOTTEN: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 pub(crate) fn forgotten_stats() -> [u64; 2] {
-    [PANEL_FORGOTTEN[0].load(Ordering::Relaxed), PANEL_FORGOTTEN[1].load(Ordering::Relaxed)]
+    [
+        PANEL_FORGOTTEN[0].load(Ordering::Relaxed),
+        PANEL_FORGOTTEN[1].load(Ordering::Relaxed),
+    ]
 }
 use std::time::{Duration, Instant};
 
@@ -193,7 +196,9 @@ fn scale(height: u32) -> u32 {
 /// Bytes per pixel for a supported swap-chain format.
 fn bpp(format: DXGI_FORMAT) -> Option<usize> {
     match format {
-        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R10G10B10A2_UNORM => Some(4),
+        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R10G10B10A2_UNORM => {
+            Some(4)
+        }
         DXGI_FORMAT_R16G16B16A16_FLOAT => Some(8),
         _ => None,
     }
@@ -248,7 +253,11 @@ struct Canvas {
 
 impl Canvas {
     fn new(w: u32, h: u32, fill: [u8; 4]) -> Canvas {
-        Canvas { w: w as usize, h: h as usize, rgba: vec![fill; (w * h) as usize] }
+        Canvas {
+            w: w as usize,
+            h: h as usize,
+            rgba: vec![fill; (w * h) as usize],
+        }
     }
 
     fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, color: [u8; 4]) {
@@ -274,7 +283,8 @@ impl Canvas {
                 }
                 let under = &mut self.rgba[cy * self.w + cx];
                 for i in 0..3 {
-                    under[i] = ((u32::from(rgba[at + i]) * a + u32::from(under[i]) * (255 - a)) / 255) as u8;
+                    under[i] = ((u32::from(rgba[at + i]) * a + u32::from(under[i]) * (255 - a))
+                        / 255) as u8;
                 }
                 under[3] = under[3].max(rgba[at + 3]);
             }
@@ -370,7 +380,9 @@ impl Canvas {
 
 /// Private committed bytes of the current process.
 fn process_private_bytes() -> u64 {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut c = PROCESS_MEMORY_COUNTERS {
         cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
@@ -423,9 +435,22 @@ fn gpu_info(host: &Host) -> &'static (String, u64) {
         let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
             return ("GPU".to_owned(), 0);
         };
-        let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
-        let name = String::from_utf16_lossy(&desc.Description[..end]).trim().to_owned();
-        (if name.is_empty() { "GPU".to_owned() } else { name }, desc.DedicatedVideoMemory as u64)
+        let end = desc
+            .Description
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(desc.Description.len());
+        let name = String::from_utf16_lossy(&desc.Description[..end])
+            .trim()
+            .to_owned();
+        (
+            if name.is_empty() {
+                "GPU".to_owned()
+            } else {
+                name
+            },
+            desc.DedicatedVideoMemory as u64,
+        )
     })
 }
 
@@ -480,12 +505,19 @@ impl CpuMeter {
             Some(std::mem::transmute::<_, NtQuery>(p))
         });
         let Some(query) = query else { return };
-        let n = std::thread::available_parallelism().map_or(8, |n| n.get()).min(64);
+        let n = std::thread::available_parallelism()
+            .map_or(8, |n| n.get())
+            .min(64);
         let mut buf = vec![SysProcPerfInfo::default(); n];
         let mut ret = 0u32;
         // SystemProcessorPerformanceInformation = 8.
         let status = unsafe {
-            query(8, buf.as_mut_ptr().cast(), (buf.len() * size_of::<SysProcPerfInfo>()) as u32, &mut ret)
+            query(
+                8,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * size_of::<SysProcPerfInfo>()) as u32,
+                &mut ret,
+            )
         };
         if status < 0 {
             return;
@@ -494,7 +526,10 @@ impl CpuMeter {
         if count == 0 {
             return;
         }
-        let now: Vec<(i64, i64)> = buf[..count].iter().map(|p| (p.idle, p.kernel + p.user)).collect();
+        let now: Vec<(i64, i64)> = buf[..count]
+            .iter()
+            .map(|p| (p.idle, p.kernel + p.user))
+            .collect();
         if self.prev.len() == count {
             self.cores_pct.clear();
             let mut sum = 0.0f32;
@@ -608,7 +643,11 @@ fn frametime_color(ms: f32) -> [u8; 4] {
 }
 
 fn trunc(s: &str, max: usize) -> String {
-    if s.len() <= max { s.to_owned() } else { s[..max].to_owned() }
+    if s.len() <= max {
+        s.to_owned()
+    } else {
+        s[..max].to_owned()
+    }
 }
 
 /// Paints the compact semi-transparent HUD canvas (`280x148`).
@@ -655,7 +694,10 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     }
 
     // 2. Draws | Dropped | GPU ms.
-    let row2 = format!("DRW {} | DRP {} | GPU {:.0}MS", s.draws, s.dropped, s.gpu_ms);
+    let row2 = format!(
+        "DRW {} | DRP {} | GPU {:.0}MS",
+        s.draws, s.dropped, s.gpu_ms
+    );
     c.text_sep(8, 24, 1, WHITE, &trunc(&row2, 44));
 
     // 3. Frame | submit | 1% low | max.
@@ -670,8 +712,19 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     c.rect(gx, gy, gw, gh, GRAPH_BG);
     c.border(gx, gy, gw, gh, BORDER);
 
-    let peak = s.history_ms.iter().copied().fold(100.0f32, f32::max).min(220.0);
-    let max_scale = if peak > 140.0 { 200.0 } else if peak > 90.0 { 133.0 } else { 100.0 };
+    let peak = s
+        .history_ms
+        .iter()
+        .copied()
+        .fold(100.0f32, f32::max)
+        .min(220.0);
+    let max_scale = if peak > 140.0 {
+        200.0
+    } else if peak > 90.0 {
+        133.0
+    } else {
+        100.0
+    };
     for &ref_ms in &[33.3f32, 66.7f32] {
         if ref_ms < max_scale {
             let ly = gy + gh - 2 - ((ref_ms / max_scale) * (gh - 4) as f32) as u32;
@@ -701,7 +754,11 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     let max_chars = ((BASE_W - val_x - 6) / 6) as usize;
 
     c.text(8, 78, 1, LABEL, "GPU");
-    let gpu_line = format!("{} {}%", trunc(&s.gpu_name, max_chars.saturating_sub(5)), s.gpu_pct);
+    let gpu_line = format!(
+        "{} {}%",
+        trunc(&s.gpu_name, max_chars.saturating_sub(5)),
+        s.gpu_pct
+    );
     c.text(val_x, 78, 1, WHITE, &trunc(&gpu_line, max_chars));
 
     c.text(8, 89, 1, LABEL, "VRAM");
@@ -710,7 +767,10 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     } else {
         WHITE
     };
-    let vram_line = format!("{:.1}/{:.1}G | SHR {:.1}G", s.vram_used_gb, s.vram_budget_gb, s.vram_shared_gb);
+    let vram_line = format!(
+        "{:.1}/{:.1}G | SHR {:.1}G",
+        s.vram_used_gb, s.vram_budget_gb, s.vram_shared_gb
+    );
     c.text_sep(val_x, 89, 1, vram_col, &trunc(&vram_line, max_chars));
 
     let vram_detail = format!(
@@ -720,7 +780,11 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     c.text_sep(8, 100, 1, MUTED, &trunc(&vram_detail, 44));
 
     c.text(8, 111, 1, LABEL, "CPU");
-    let cpu_line = format!("{} {:.0}%", trunc(&s.cpu_name, max_chars.saturating_sub(5)), s.cpu_pct);
+    let cpu_line = format!(
+        "{} {:.0}%",
+        trunc(&s.cpu_name, max_chars.saturating_sub(5)),
+        s.cpu_pct
+    );
     c.text(val_x, 111, 1, WHITE, &trunc(&cpu_line, max_chars));
 
     let cores = s.cores_pct.len().clamp(1, 32);
@@ -735,7 +799,11 @@ fn paint_hud(s: &Snapshot) -> Canvas {
         let fh = ((pct / 100.0) * bar_h as f32).round() as u32;
         if fh > 0 {
             let fh = fh.min(bar_h);
-            let col = if pct >= 85.0 { BAR_FILL_HI } else { BAR_FILL_LO };
+            let col = if pct >= 85.0 {
+                BAR_FILL_HI
+            } else {
+                BAR_FILL_LO
+            };
             c.rect(bx, bar_y + bar_h - fh, cw, fh, col);
         }
     }
@@ -798,7 +866,10 @@ impl BlendQuad {
             }
             blob
         };
-        let (vs, ps) = (compile(s!("vs"), s!("vs_5_1"))?, compile(s!("ps"), s!("ps_5_1"))?);
+        let (vs, ps) = (
+            compile(s!("vs"), s!("vs_5_1"))?,
+            compile(s!("ps"), s!("ps_5_1"))?,
+        );
         // SAFETY: valid blobs, device, and descriptors.
         unsafe {
             let bytes = |b: &ID3DBlob| {
@@ -822,7 +893,10 @@ impl BlendQuad {
                 },
                 PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
                 NumRenderTargets: 1,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 ..Default::default()
             };
             desc.RTVFormats[0] = format;
@@ -838,7 +912,10 @@ impl BlendQuad {
                 ..Default::default()
             };
             let pso: ID3D12PipelineState = device.CreateGraphicsPipelineState(&desc).ok()?;
-            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let heap = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_DEFAULT,
+                ..Default::default()
+            };
             let tex_desc = D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                 Width: u64::from(w),
@@ -846,7 +923,10 @@ impl BlendQuad {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 ..Default::default()
             };
             let mut tex: Option<ID3D12Resource> = None;
@@ -874,7 +954,10 @@ impl BlendQuad {
                 ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
                 Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
                 Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-                    Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+                    Texture2D: D3D12_TEX2D_SRV {
+                        MipLevels: 1,
+                        ..Default::default()
+                    },
                 },
             };
             device.CreateShaderResourceView(
@@ -882,7 +965,12 @@ impl BlendQuad {
                 Some(&srv_desc),
                 srv_heap.GetCPUDescriptorHandleForHeapStart(),
             );
-            Some(BlendQuad { root, pso, srv_heap, tex })
+            Some(BlendQuad {
+                root,
+                pso,
+                srv_heap,
+                tex,
+            })
         }
     }
 }
@@ -925,7 +1013,9 @@ impl Buffers {
         let pitch = (width * bpp(format)? as u32).next_multiple_of(256);
         let rgba_pitch = (width * 4).next_multiple_of(256);
         let bytes = u64::from(pitch.max(rgba_pitch)) * u64::from(height);
-        let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
+        let uploads = (0..UPLOADS)
+            .map(|_| host.upload_buffer(bytes))
+            .collect::<Option<Vec<_>>>()?;
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
             ..Default::default()
@@ -936,7 +1026,10 @@ impl Buffers {
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
             ..Default::default()
         };
@@ -944,7 +1037,14 @@ impl Buffers {
         // SAFETY: plain creation of a buffer.
         unsafe {
             host.device
-                .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut card)
+                .CreateCommittedResource(
+                    &heap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &desc,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    None,
+                    &mut card,
+                )
                 .ok()?;
         }
         let blend = BlendQuad::new(host, format, width, height);
@@ -976,7 +1076,13 @@ impl Buffers {
         };
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
-        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                picture.as_ptr(),
+                self.uploads[self.turn].1,
+                picture.len(),
+            )
+        };
         self.fresh = true;
     }
 
@@ -1024,7 +1130,9 @@ impl Buffers {
                     let to = D3D12_TEXTURE_COPY_LOCATION {
                         pResource: std::mem::transmute_copy(&quad.tex),
                         Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                            SubresourceIndex: 0,
+                        },
                     };
                     list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
                     list.ResourceBarrier(&[transition(
@@ -1046,7 +1154,10 @@ impl Buffers {
                     list.SetDescriptorHeaps(&[Some(quad.srv_heap.clone())]);
                     list.SetGraphicsRootSignature(&quad.root);
                     list.SetPipelineState(&quad.pso);
-                    list.SetGraphicsRootDescriptorTable(0, quad.srv_heap.GetGPUDescriptorHandleForHeapStart());
+                    list.SetGraphicsRootDescriptorTable(
+                        0,
+                        quad.srv_heap.GetGPUDescriptorHandleForHeapStart(),
+                    );
                     list.IASetPrimitiveTopology(
                         windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
                     );
@@ -1107,7 +1218,9 @@ impl Buffers {
                 let to = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: std::mem::transmute_copy(back),
                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        SubresourceIndex: 0,
+                    },
                 };
                 let rw = w.min(width.saturating_sub(x0));
                 let rh = h.min(height.saturating_sub(y0));
@@ -1144,7 +1257,11 @@ fn format_thousands(n: u64) -> String {
 /// Width in canvas pixels of `s` drawn with glyph pixel size `px`.
 fn text_width(s: &str, px: u32) -> u32 {
     let n = s.len() as u32;
-    if n == 0 { 0 } else { n * (GLYPH.0 + 1) * px - px }
+    if n == 0 {
+        0
+    } else {
+        n * (GLYPH.0 + 1) * px - px
+    }
 }
 
 /// `m:ss` for a number of seconds.
@@ -1161,7 +1278,10 @@ fn paint_loading_banner(pending: u64) -> Canvas {
     let mut c = Canvas::new(BANNER_W, BANNER_H, [0, 0, 0, 0]);
     let (line, color) = if pending > 0 {
         (
-            format!("LOADING {} SHADERS - SOME OBJECTS MAY BE MISSING", format_thousands(pending)),
+            format!(
+                "LOADING {} SHADERS - SOME OBJECTS MAY BE MISSING",
+                format_thousands(pending)
+            ),
             WHITE,
         )
     } else {
@@ -1280,14 +1400,22 @@ impl LoadingBanner {
             Some(BannerTransition::Shown) => {
                 tracing::info!(
                     pending = count,
-                    elapsed_s = format_args!("{:.1}", now.saturating_duration_since(self.state.started).as_secs_f64()),
+                    elapsed_s = format_args!(
+                        "{:.1}",
+                        now.saturating_duration_since(self.state.started)
+                            .as_secs_f64()
+                    ),
                     "shaders still loading banner shown (VICTORY_LOADING_BANNER=0 to disable)"
                 );
             }
             Some(BannerTransition::Hidden) => {
                 tracing::info!(
                     pending = count,
-                    elapsed_s = format_args!("{:.1}", now.saturating_duration_since(self.state.started).as_secs_f64()),
+                    elapsed_s = format_args!(
+                        "{:.1}",
+                        now.saturating_duration_since(self.state.started)
+                            .as_secs_f64()
+                    ),
                     "shaders still loading banner hidden"
                 );
             }
@@ -1300,7 +1428,11 @@ impl LoadingBanner {
         let _ours = crate::replay::record::unrecorded();
         let scale = scale(height);
         let mut need_paint = transition == Some(BannerTransition::Shown);
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+        if self
+            .buffers
+            .as_ref()
+            .is_none_or(|b| (b.format, b.scale) != (format, scale))
+        {
             if let Some(old) = self.buffers.take() {
                 let (ow, oh) = old.dims();
                 let est = u64::from(ow) * u64::from(oh) * 4 * 3;
@@ -1312,7 +1444,9 @@ impl LoadingBanner {
             self.failed = self.buffers.is_none();
             need_paint = true;
         }
-        let Some(buffers) = &mut self.buffers else { return };
+        let Some(buffers) = &mut self.buffers else {
+            return;
+        };
         if !need_paint && count != self.last_count {
             let due = self
                 .last_paint
@@ -1343,7 +1477,11 @@ impl LoadingBanner {
 fn paint_prep_banner(snap: &crate::pipeline::prep::PrepSnapshot) -> Canvas {
     let mut c = Canvas::new(PREP_W, PREP_H, [0, 0, 0, 0]);
     let made = snap.made.min(snap.total);
-    let pct = if snap.total > 0 { ((made * 100) / snap.total).min(100) } else { 0 };
+    let pct = if snap.total > 0 {
+        ((made * 100) / snap.total).min(100)
+    } else {
+        0
+    };
     let full = snap.total > 0 && made >= snap.total;
     const PAD: u32 = 14;
 
@@ -1366,14 +1504,24 @@ fn paint_prep_banner(snap: &crate::pipeline::prep::PrepSnapshot) -> Canvas {
     if snap.total > 0 {
         let fill_w = ((made * u64::from(bar_w)) / snap.total) as u32;
         if fill_w > 0 {
-            c.rect(bar_x, bar_y, fill_w.min(bar_w), bar_h, if full { GREEN } else { WOLF });
+            c.rect(
+                bar_x,
+                bar_y,
+                fill_w.min(bar_w),
+                bar_h,
+                if full { GREEN } else { WOLF },
+            );
         }
     }
 
     // 3. Counts left, percent + ETA right.
     let row_y = 45;
     if snap.total > 0 {
-        let counts = format!("{} / {}", format_thousands(made), format_thousands(snap.total));
+        let counts = format!(
+            "{} / {}",
+            format_thousands(made),
+            format_thousands(snap.total)
+        );
         c.text(PAD, row_y, 2, WHITE, &counts);
         let right = match snap.eta_secs {
             Some(eta) if !full => format!("{pct}%  ETA {}", format_eta(eta)),
@@ -1386,7 +1534,10 @@ fn paint_prep_banner(snap: &crate::pipeline::prep::PrepSnapshot) -> Canvas {
     }
 
     // 4. Skip prompt.
-    let (key, rest) = ("ENTER / A", "  SKIP AND PLAY - KEEPS LOADING IN THE BACKGROUND");
+    let (key, rest) = (
+        "ENTER / A",
+        "  SKIP AND PLAY - KEEPS LOADING IN THE BACKGROUND",
+    );
     // (`text` leaves one pixel after the key's last letter.)
     let pill_text_w = text_width(key, 1) + 1 + text_width(rest, 1);
     let pill_w = (pill_text_w + 16).min(PREP_W - 2 * PAD);
@@ -1440,7 +1591,11 @@ impl PrepBanner {
         let now = Instant::now();
         let scale = scale(height);
         let mut need_paint = false;
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+        if self
+            .buffers
+            .as_ref()
+            .is_none_or(|b| (b.format, b.scale) != (format, scale))
+        {
             if let Some(old) = self.buffers.take() {
                 let (ow, oh) = old.dims();
                 let est = u64::from(ow) * u64::from(oh) * 4 * 3;
@@ -1452,10 +1607,14 @@ impl PrepBanner {
             self.failed = self.buffers.is_none();
             need_paint = true;
         }
-        let Some(buffers) = &mut self.buffers else { return true };
+        let Some(buffers) = &mut self.buffers else {
+            return true;
+        };
         let key = (snap.made, snap.total, snap.eta_secs);
         if !need_paint && self.last_key != Some(key) {
-            let due = self.last_paint.is_none_or(|t| now.saturating_duration_since(t) >= EVERY);
+            let due = self
+                .last_paint
+                .is_none_or(|t| now.saturating_duration_since(t) >= EVERY);
             if due {
                 need_paint = true;
             }
@@ -1627,7 +1786,12 @@ impl Panel {
         let (w, h) = size(scale);
         let x0 = PANEL_POS * scale;
         let y0 = PANEL_POS * scale;
-        Some([x0, y0, (x0 + w).min(self.last_size.0), (y0 + h).min(self.last_size.1)])
+        Some([
+            x0,
+            y0,
+            (x0 + w).min(self.last_size.0),
+            (y0 + h).min(self.last_size.1),
+        ])
     }
 
     /// Draws the semi-transparent HUD (when `VICTORY_PANEL` is active) and the
@@ -1651,7 +1815,11 @@ impl Panel {
             #[cfg(feature = "diagnostics")]
             let _ours = crate::replay::record::unrecorded();
             let scale = scale(height);
-            if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+            if self
+                .buffers
+                .as_ref()
+                .is_none_or(|b| (b.format, b.scale) != (format, scale))
+            {
                 // (What the card may still read stays: a picture's size changes once or twice in a run.)
                 if let Some(old) = self.buffers.take() {
                     let (ow, oh) = old.dims();
@@ -1687,7 +1855,10 @@ mod tests {
     /// Every character the HUD and loading banner use has its own picture, and no two look alike.
     #[test]
     fn characters_differ() {
-        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./-|%:(), ").collect();
+        let used: Vec<u8> = (b'0'..=b'9')
+            .chain(b'A'..=b'Z')
+            .chain(*b"./-|%:(), ")
+            .collect();
         for (i, a) in used.iter().enumerate() {
             assert_ne!(glyph(*a), glyph(b'#'), "{} has a picture", *a as char);
             assert!(glyph(*a).iter().all(|row| row >> GLYPH.0 == 0));
@@ -1713,7 +1884,10 @@ mod tests {
 
         // Compact single-line pill must fit cleanly at 1280x720 with wide margin from top-left HUD (x = 8..288).
         let x0_720p = 1280u32.saturating_sub(BANNER_W) / 2;
-        assert!(x0_720p > PANEL_POS + BASE_W, "banner x0={x0_720p} overlaps top-left panel");
+        assert!(
+            x0_720p > PANEL_POS + BASE_W,
+            "banner x0={x0_720p} overlaps top-left panel"
+        );
         for (pending, line) in [
             (1_234, "LOADING 1,234 SHADERS - SOME OBJECTS MAY BE MISSING"),
             (0, "SHADERS READY"),
@@ -1721,7 +1895,10 @@ mod tests {
             let canvas = paint_loading_banner(pending);
             assert_eq!((canvas.w as u32, canvas.h as u32), (BANNER_W, BANNER_H));
             let expected_box_w = LOGO + 6 + text_width(line, 1) + 16;
-            assert!(expected_box_w < BANNER_W, "pill should fit tightly inside canvas: {line}");
+            assert!(
+                expected_box_w < BANNER_W,
+                "pill should fit tightly inside canvas: {line}"
+            );
             let expected_box_x = BANNER_W.saturating_sub(expected_box_w) / 2;
             for scale in [1u32, 2] {
                 let w = BANNER_W * scale;
@@ -1730,7 +1907,10 @@ mod tests {
                 let packed = canvas.pack_rgba(scale, pitch);
                 assert_eq!(packed.len(), pitch * h as usize);
                 // Outside the fitted box is transparent; box border is Old Wolf orange.
-                assert_eq!(packed[3], 0, "margin outside fitted pill should be transparent");
+                assert_eq!(
+                    packed[3], 0,
+                    "margin outside fitted pill should be transparent"
+                );
                 let bx = (expected_box_x * scale * 4) as usize;
                 assert_eq!(&packed[bx..bx + 4], &WOLF);
             }
@@ -1837,7 +2017,10 @@ mod tests {
             let packed = canvas.pack_rgba(scale, pitch);
             assert_eq!(packed.len(), pitch * height as usize);
             assert_eq!(&packed[0..4], &BORDER);
-            assert!(packed[3] < 255 && packed[3] > 0, "expected semi-transparent HUD alpha");
+            assert!(
+                packed[3] < 255 && packed[3] > 0,
+                "expected semi-transparent HUD alpha"
+            );
         }
     }
 
@@ -1855,9 +2038,24 @@ mod tests {
             dxcache_capped: false,
         };
         let x0_720p = 1280u32.saturating_sub(PREP_W) / 2;
-        assert!(x0_720p > PANEL_POS + BASE_W, "prep banner x0={x0_720p} overlaps top-left panel");
-        let listing = crate::pipeline::prep::PrepSnapshot { made: 0, total: 0, pending: 0, eta_secs: None, ..snap };
-        let full = crate::pipeline::prep::PrepSnapshot { made: 99_999, total: 99_999, pending: 0, eta_secs: Some(9999), ..snap };
+        assert!(
+            x0_720p > PANEL_POS + BASE_W,
+            "prep banner x0={x0_720p} overlaps top-left panel"
+        );
+        let listing = crate::pipeline::prep::PrepSnapshot {
+            made: 0,
+            total: 0,
+            pending: 0,
+            eta_secs: None,
+            ..snap
+        };
+        let full = crate::pipeline::prep::PrepSnapshot {
+            made: 99_999,
+            total: 99_999,
+            pending: 0,
+            eta_secs: Some(9999),
+            ..snap
+        };
         for s in [snap, listing, full] {
             let canvas = paint_prep_banner(&s);
             assert_eq!((canvas.w as u32, canvas.h as u32), (PREP_W, PREP_H));
@@ -1880,7 +2078,9 @@ mod tests {
     #[test]
     #[ignore]
     fn dump_banners() {
-        let Some(dir) = std::env::var_os("VICTORY_BANNER_DUMP") else { return };
+        let Some(dir) = std::env::var_os("VICTORY_BANNER_DUMP") else {
+            return;
+        };
         let dir = std::path::PathBuf::from(dir);
         let snap = crate::pipeline::prep::PrepSnapshot {
             state: crate::pipeline::prep::PrepState::Waiting,
@@ -1893,7 +2093,12 @@ mod tests {
             dxcache_mb: 752,
             dxcache_capped: false,
         };
-        let full = crate::pipeline::prep::PrepSnapshot { made: 4_858, pending: 0, eta_secs: None, ..snap };
+        let full = crate::pipeline::prep::PrepSnapshot {
+            made: 4_858,
+            pending: 0,
+            eta_secs: None,
+            ..snap
+        };
         let shots = [
             ("prep", paint_prep_banner(&snap)),
             ("prep_full", paint_prep_banner(&full)),

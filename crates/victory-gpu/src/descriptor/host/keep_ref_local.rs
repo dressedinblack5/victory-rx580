@@ -88,9 +88,8 @@ impl KeepResource for ID3D12Resource {
     unsafe fn clone_from_raw(raw: usize) -> Self {
         use windows::core::Interface;
         // SAFETY: see trait contract.
-        let borrowed = ManuallyDrop::new(unsafe {
-            ID3D12Resource::from_raw(raw as *mut core::ffi::c_void)
-        });
+        let borrowed =
+            ManuallyDrop::new(unsafe { ID3D12Resource::from_raw(raw as *mut core::ffi::c_void) });
         (*borrowed).clone()
     }
 }
@@ -210,7 +209,10 @@ impl<R: KeepResource> DynamicRefTable<R> {
                 entry.count += delta;
                 if entry.count > 0 {
                     if entry.res.is_none() {
-                        debug_assert!(maybe_res.is_some(), "positive count requires a live resource");
+                        debug_assert!(
+                            maybe_res.is_some(),
+                            "positive count requires a live resource"
+                        );
                         entry.res = maybe_res.take();
                     } else if let Some(extra) = maybe_res.take() {
                         to_drop.push(extra);
@@ -238,8 +240,14 @@ impl<R: KeepResource> DynamicRefTable<R> {
             }
             Entry::Vacant(vac) => {
                 if delta > 0 {
-                    debug_assert!(maybe_res.is_some(), "positive delta requires a live resource");
-                    vac.insert(HeldEntry { count: delta, res: maybe_res.take() });
+                    debug_assert!(
+                        maybe_res.is_some(),
+                        "positive delta requires a live resource"
+                    );
+                    vac.insert(HeldEntry {
+                        count: delta,
+                        res: maybe_res.take(),
+                    });
                 } else if delta == 0 {
                     // Written and displaced within the same batch while no other
                     // slot held it: must still retire past the current fence.
@@ -247,7 +255,10 @@ impl<R: KeepResource> DynamicRefTable<R> {
                         to_retire.push(r);
                     }
                 } else {
-                    vac.insert(HeldEntry { count: delta, res: None });
+                    vac.insert(HeldEntry {
+                        count: delta,
+                        res: None,
+                    });
                     if let Some(r) = maybe_res.take() {
                         to_retire.push(r);
                     }
@@ -297,14 +308,7 @@ impl<R: KeepResource> DynamicRefTable<R> {
             let shard = &self.shards[s];
             let mut map = shard.entries.lock().unwrap_or_else(|e| e.into_inner());
             for item in &mut items[i..end] {
-                Self::apply_in_shard(
-                    &mut map,
-                    item.1,
-                    item.2,
-                    item.3.take(),
-                    to_retire,
-                    to_drop,
-                );
+                Self::apply_in_shard(&mut map, item.1, item.2, item.3.take(), to_retire, to_drop);
             }
             drop(map);
             i = end;
@@ -358,7 +362,10 @@ struct LocalEntry<R> {
 
 impl<R> Default for LocalEntry<R> {
     fn default() -> Self {
-        Self { delta: 0, res: None }
+        Self {
+            delta: 0,
+            res: None,
+        }
     }
 }
 
@@ -439,7 +446,10 @@ impl<R: KeepResource> LocalBuffer<R> {
             return;
         }
         if new_raw != 0 {
-            self.entries.get_mut(&new_raw).expect("entry just ensured").delta += 1;
+            self.entries
+                .get_mut(&new_raw)
+                .expect("entry just ensured")
+                .delta += 1;
         }
         if old_raw != 0 {
             self.entries.entry(old_raw).or_default().delta -= 1;
@@ -495,7 +505,10 @@ impl<R: KeepResource> LocalBuffer<R> {
             return;
         }
         if new_raw != 0 {
-            self.entries.get_mut(&new_raw).expect("entry just ensured").delta += 1;
+            self.entries
+                .get_mut(&new_raw)
+                .expect("entry just ensured")
+                .delta += 1;
         }
         if old_raw != 0 {
             self.entries.entry(old_raw).or_default().delta -= 1;
@@ -510,11 +523,7 @@ impl<R: KeepResource> LocalBuffer<R> {
     /// Flushes all buffered deltas to the bound [`DynamicRefTable`], drops
     /// redundant local clones while any retiring refs are still alive, and
     /// delivers retiring resources in a single batch to `retire`.
-    pub(super) fn flush_with(
-        &mut self,
-        _measure_counts: bool,
-        retire: &mut impl FnMut(Vec<R>),
-    ) {
+    pub(super) fn flush_with(&mut self, _measure_counts: bool, retire: &mut impl FnMut(Vec<R>)) {
         let Some(table) = self.table.take() else {
             self.heap_id = 0;
             self.entries.clear();
@@ -525,9 +534,11 @@ impl<R: KeepResource> LocalBuffer<R> {
             return;
         }
         self.scratch.clear();
-        self.scratch.extend(self.entries.drain().map(|(raw, entry)| {
-            (shard_index(raw) as u8, raw, entry.delta, entry.res)
-        }));
+        self.scratch.extend(
+            self.entries
+                .drain()
+                .map(|(raw, entry)| (shard_index(raw) as u8, raw, entry.delta, entry.res)),
+        );
         let mut to_retire = Vec::new();
         self.to_drop.clear();
         table.apply_batch(&mut self.scratch, &mut to_retire, &mut self.to_drop, false);
@@ -595,7 +606,9 @@ impl Drop for KeepRefScope {
             let mut state = cell.borrow_mut();
             state.depth -= 1;
             if state.depth == 0 {
-                state.buf.flush_with(false, &mut crate::host::retire_resources);
+                state
+                    .buf
+                    .flush_with(false, &mut crate::host::retire_resources);
             }
         });
     }
@@ -610,7 +623,9 @@ pub(crate) fn flush_local_scope() {
         return;
     }
     LOCAL.with(|cell| {
-        cell.borrow_mut().buf.flush_with(false, &mut crate::host::retire_resources);
+        cell.borrow_mut()
+            .buf
+            .flush_with(false, &mut crate::host::retire_resources);
     });
 }
 
@@ -620,7 +635,9 @@ pub(super) fn flush_current_for(heap_id: u64) {
     LOCAL.with(|cell| {
         let mut state = cell.borrow_mut();
         if state.buf.heap_id == heap_id {
-            state.buf.flush_with(false, &mut crate::host::retire_resources);
+            state
+                .buf
+                .flush_with(false, &mut crate::host::retire_resources);
         }
     });
 }
@@ -668,7 +685,14 @@ pub(super) fn keep_dynamic_ref(
     let mut to_retire = Vec::new();
     let mut to_drop = Vec::new();
     if new_raw != 0 {
-        table.apply_one(new_raw, 1, resource.cloned(), &mut to_retire, &mut to_drop, false);
+        table.apply_one(
+            new_raw,
+            1,
+            resource.cloned(),
+            &mut to_retire,
+            &mut to_drop,
+            false,
+        );
     }
     if old_raw != 0 {
         table.apply_one(old_raw, -1, None, &mut to_retire, &mut to_drop, false);
@@ -723,7 +747,14 @@ pub(super) fn keep_dynamic_owned(
     let mut to_retire = Vec::new();
     let mut to_drop = Vec::new();
     if new_raw != 0 {
-        table.apply_one(new_raw, 1, resource.take(), &mut to_retire, &mut to_drop, false);
+        table.apply_one(
+            new_raw,
+            1,
+            resource.take(),
+            &mut to_retire,
+            &mut to_drop,
+            false,
+        );
     }
     if old_raw != 0 {
         table.apply_one(old_raw, -1, None, &mut to_retire, &mut to_drop, false);
@@ -848,10 +879,18 @@ mod tests {
                 retired_batches.push((current_fence, b));
             });
         }
-        assert_eq!(clones.load(Ordering::Relaxed) - before_clones, 1, "dedup within list");
+        assert_eq!(
+            clones.load(Ordering::Relaxed) - before_clones,
+            1,
+            "dedup within list"
+        );
         local.flush_with(false, &mut |b| retired_batches.push((current_fence, b)));
         assert_eq!(table.count_of(raw_a), 8);
-        assert_eq!(res_a.strong_count(), 2, "caller + single table ref for all 8 slots");
+        assert_eq!(
+            res_a.strong_count(),
+            2,
+            "caller + single table ref for all 8 slots"
+        );
         assert!(retired_batches.is_empty());
 
         // Drop caller's handle to res_a; table must keep res_a alive across all 8 slots.
@@ -880,7 +919,11 @@ mod tests {
         assert_eq!(table.count_of(raw_a), 0);
         assert_eq!(retired_batches.len(), 1);
         assert_eq!(retired_batches[0].1.len(), 1);
-        assert_eq!(freed.load(Ordering::SeqCst), 0, "res_a waits in retirement queue");
+        assert_eq!(
+            freed.load(Ordering::SeqCst),
+            0,
+            "res_a waits in retirement queue"
+        );
 
         // Advance fence to 20 and drop retired batch: res_a drops cleanly.
         completed.store(20, Ordering::SeqCst);
@@ -898,7 +941,11 @@ mod tests {
         }
         local.flush_with(false, &mut |b| retired_batches.push((current_fence, b)));
         assert_eq!(table.entry_count(), 0);
-        assert_eq!(freed.load(Ordering::SeqCst), 1, "res_b waits until fence 30");
+        assert_eq!(
+            freed.load(Ordering::SeqCst),
+            1,
+            "res_b waits until fence 30"
+        );
 
         completed.store(30, Ordering::SeqCst);
         retired_batches.clear();
@@ -920,12 +967,20 @@ mod tests {
         res_a.require_fence(50);
 
         // Write res_a then overwrite with res_b inside ONE scope (net delta == 0).
-        local.keep_ref(1, &table, &slot, Some(&res_a), false, &mut |b| retired_batches.push(b));
-        local.keep_ref(1, &table, &slot, Some(&res_b), false, &mut |b| retired_batches.push(b));
+        local.keep_ref(1, &table, &slot, Some(&res_a), false, &mut |b| {
+            retired_batches.push(b)
+        });
+        local.keep_ref(1, &table, &slot, Some(&res_b), false, &mut |b| {
+            retired_batches.push(b)
+        });
         drop(res_a);
         // Flushing must NOT drop res_a synchronously; it must place res_a in retired_batches!
         local.flush_with(false, &mut |b| retired_batches.push(b));
-        assert_eq!(freed.load(Ordering::SeqCst), 0, "res_a must not drop before fence");
+        assert_eq!(
+            freed.load(Ordering::SeqCst),
+            0,
+            "res_a must not drop before fence"
+        );
         assert_eq!(retired_batches.len(), 1);
         assert_eq!(retired_batches[0].len(), 1);
 
@@ -935,7 +990,9 @@ mod tests {
 
         // Clean up res_b.
         drop(res_b);
-        local.keep_ref(1, &table, &slot, None, false, &mut |b| retired_batches.push(b));
+        local.keep_ref(1, &table, &slot, None, false, &mut |b| {
+            retired_batches.push(b)
+        });
         local.flush_with(false, &mut |b| retired_batches.push(b));
         retired_batches.clear();
         assert_eq!(freed.load(Ordering::SeqCst), 2);
@@ -966,7 +1023,11 @@ mod tests {
             });
         }
         local.flush_with(false, &mut |_| send_calls += 1);
-        assert_eq!(clones.load(Ordering::Relaxed), 8, "1 clone per distinct resource, not 128");
+        assert_eq!(
+            clones.load(Ordering::Relaxed),
+            8,
+            "1 clone per distinct resource, not 128"
+        );
         assert_eq!(send_calls, 0);
 
         // Overwrite all 128 slots with batch_b in one list: must retire all 8 of batch_a in ONE send!
@@ -981,8 +1042,15 @@ mod tests {
             send_calls += 1;
             assert_eq!(v.len(), 8);
         });
-        assert_eq!(send_calls, 1, "one batched retirement send for 128 displaced slots");
-        assert_eq!(clones.load(Ordering::Relaxed), 16, "16 total clones for 256 slot writes");
+        assert_eq!(
+            send_calls, 1,
+            "one batched retirement send for 128 displaced slots"
+        );
+        assert_eq!(
+            clones.load(Ordering::Relaxed),
+            16,
+            "16 total clones for 256 slot writes"
+        );
         assert_eq!(freed.load(Ordering::SeqCst), 8);
 
         // Clear all slots via release_deltas.
@@ -1163,7 +1231,11 @@ mod tests {
         }
         let mut final_retired = Vec::new();
         table.apply_release_deltas(deltas, &mut final_retired);
-        assert_eq!(table.entry_count(), 0, "all table entries removed after clearing slots");
+        assert_eq!(
+            table.entry_count(),
+            0,
+            "all table entries removed after clearing slots"
+        );
         completed_fence.store(u64::MAX, Ordering::SeqCst);
         drop(drained);
         drop(final_retired);
@@ -1183,8 +1255,7 @@ mod tests {
         let freed = Arc::new(AtomicU64::new(0));
         let completed = Arc::new(AtomicU64::new(u64::MAX));
         let table = Arc::new(DynamicRefTable::<FakeRes>::new());
-        let slots: Arc<Vec<AtomicUsize>> =
-            Arc::new((0..8).map(|_| AtomicUsize::new(0)).collect());
+        let slots: Arc<Vec<AtomicUsize>> = Arc::new((0..8).map(|_| AtomicUsize::new(0)).collect());
         let pool: Arc<Vec<FakeRes>> = Arc::new(
             (0..6)
                 .map(|i| FakeRes::new(i as u64, &clones, &freed, &completed))
@@ -1230,7 +1301,11 @@ mod tests {
         assert_eq!(table.entry_count(), 0);
         drop(final_retired);
         drop(pool);
-        assert_eq!(freed.load(Ordering::SeqCst), 6, "zero leaks even under same-slot races");
+        assert_eq!(
+            freed.load(Ordering::SeqCst),
+            6,
+            "zero leaks even under same-slot races"
+        );
     }
 
     /// 12-worker contention timing test matching the HEAVY frame workload:
@@ -1308,7 +1383,8 @@ mod tests {
                         for _ in 0..LISTS_PER_WORKER_PER_FRAME {
                             let per_table = SLOTS_PER_LIST / TABLES_PER_LIST;
                             for _ in 0..TABLES_PER_LIST {
-                                let start = cursor.fetch_add(per_table, Ordering::Relaxed) % RING_SLOTS;
+                                let start =
+                                    cursor.fetch_add(per_table, Ordering::Relaxed) % RING_SLOTS;
                                 for k in 0..per_table {
                                     let idx = (start + k) % RING_SLOTS;
                                     let res = &pool[pick_res(next())];
@@ -1320,10 +1396,12 @@ mod tests {
                                     locks.fetch_add(1, Ordering::Relaxed);
                                     let old = {
                                         let mut guard = kept[idx].lock().unwrap();
-                                        if guard.as_ref().map(KeepResource::as_raw_id) == Some(raw) {
+                                        if guard.as_ref().map(KeepResource::as_raw_id) == Some(raw)
+                                        {
                                             None
                                         } else {
-                                            let old = std::mem::replace(&mut *guard, Some(res.clone()));
+                                            let old =
+                                                std::mem::replace(&mut *guard, Some(res.clone()));
                                             id[idx].store(raw, Ordering::Release);
                                             old
                                         }
@@ -1392,15 +1470,24 @@ mod tests {
                         for _ in 0..LISTS_PER_WORKER_PER_FRAME {
                             let per_table = SLOTS_PER_LIST / TABLES_PER_LIST;
                             for _ in 0..TABLES_PER_LIST {
-                                let start = cursor.fetch_add(per_table, Ordering::Relaxed) % RING_SLOTS;
+                                let start =
+                                    cursor.fetch_add(per_table, Ordering::Relaxed) % RING_SLOTS;
                                 for k in 0..per_table {
                                     let idx = (start + k) % RING_SLOTS;
                                     let res = &pool[pick_res(next())];
-                                    local.keep_ref(1, &table, &slots[idx], Some(res), false, &mut |batch| {
-                                        sends.fetch_add(1, Ordering::Relaxed);
-                                        retired_items.fetch_add(batch.len() as u64, Ordering::Relaxed);
-                                        tx.send((frame as u64, batch)).unwrap();
-                                    });
+                                    local.keep_ref(
+                                        1,
+                                        &table,
+                                        &slots[idx],
+                                        Some(res),
+                                        false,
+                                        &mut |batch| {
+                                            sends.fetch_add(1, Ordering::Relaxed);
+                                            retired_items
+                                                .fetch_add(batch.len() as u64, Ordering::Relaxed);
+                                            tx.send((frame as u64, batch)).unwrap();
+                                        },
+                                    );
                                 }
                             }
                             local.flush_with(false, &mut |batch| {
@@ -1455,8 +1542,9 @@ mod tests {
             base_wall_ms_f / new_wall_ms_f.max(1e-6),
             base_relay_ms_f / new_relay_ms_f.max(1e-6),
         );
-        assert!(new_sum_ms_f < base_sum_ms_f, "local path must beat baseline under 12-worker contention");
+        assert!(
+            new_sum_ms_f < base_sum_ms_f,
+            "local path must beat baseline under 12-worker contention"
+        );
     }
 }
-
-

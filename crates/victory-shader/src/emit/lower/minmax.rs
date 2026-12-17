@@ -25,7 +25,8 @@ impl Lower<'_> {
         if host_rdna() & super::super::rdna::MAX_MIN != 0 {
             return r;
         }
-        let nonzero = |m: &Module, v: V| m.float_k(v).is_some_and(|k| k.to_bits() & 0x7FFF_FFFF != 0);
+        let nonzero =
+            |m: &Module, v: V| m.float_k(v).is_some_and(|k| k.to_bits() & 0x7FFF_FFFF != 0);
         if cost::on(Rewrite::MinMaxNonzero) && (nonzero(&self.s.m, a) || nonzero(&self.s.m, b)) {
             return r;
         }
@@ -104,8 +105,18 @@ impl Lower<'_> {
             return None;
         }
         // The order of the floats that are no NaN, as an integer's.
-        let key = |k: u32| if k & 0x8000_0000 != 0 { !k } else { k | 0x8000_0000 };
-        let (lo, hi) = if key(c1) <= key(c2) { (c1, c2) } else { (c2, c1) };
+        let key = |k: u32| {
+            if k & 0x8000_0000 != 0 {
+                !k
+            } else {
+                k | 0x8000_0000
+            }
+        };
+        let (lo, hi) = if key(c1) <= key(c2) {
+            (c1, c2)
+        } else {
+            (c2, c1)
+        };
         let (lo, hi) = (self.s.m.f32(lo), self.s.m.f32(hi));
         let t = self.binary(35, x, lo);
         Some(self.binary(36, t, hi))

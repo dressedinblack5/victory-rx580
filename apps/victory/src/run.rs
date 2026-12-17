@@ -53,14 +53,19 @@ fn apply_byte_patches(prepared: &mut victory_loader::PreparedImage) -> Result<()
         return Ok(());
     };
     let hex = |s: &str| -> Result<Vec<u8>> {
-        anyhow::ensure!(s.len().is_multiple_of(2), "odd hex length in VICTORY_PATCH: {s}");
+        anyhow::ensure!(
+            s.len().is_multiple_of(2),
+            "odd hex length in VICTORY_PATCH: {s}"
+        );
         (0..s.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).context("bad hex in VICTORY_PATCH"))
             .collect()
     };
     for item in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let (at, rest) = item.split_once('=').context("VICTORY_PATCH item needs rva=bytes")?;
+        let (at, rest) = item
+            .split_once('=')
+            .context("VICTORY_PATCH item needs rva=bytes")?;
         let rva = u32::from_str_radix(at.trim_start_matches("0x"), 16).context("bad rva")?;
         let (new, expected) = match rest.split_once(':') {
             Some((n, e)) => (hex(n)?, Some(hex(e)?)),
@@ -83,7 +88,11 @@ fn apply_byte_patches(prepared: &mut victory_loader::PreparedImage) -> Result<()
                 e
             );
         }
-        println!("patch          {rva:#x}: {:02x?} -> {:02x?}", &slot[..new.len()], new);
+        println!(
+            "patch          {rva:#x}: {:02x?} -> {:02x?}",
+            &slot[..new.len()],
+            new
+        );
         slot[..new.len()].copy_from_slice(&new);
     }
     Ok(())
@@ -127,7 +136,10 @@ pub fn run(
     let images = cfg.cache_subdir("images")?;
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     let image = if let Some(preset) = fsr {
-        anyhow::ensure!(matches!(console, Console::SeriesX), "FSR 4K requires Series X mode");
+        anyhow::ensure!(
+            matches!(console, Console::SeriesX),
+            "FSR 4K requires Series X mode"
+        );
         fsr_4k::prepare_fsr_4k(&mut prepared, preset)?;
         let dir = cfg.fidelityfx_dir.as_deref().context(
             "FSR 4K requires amd_fidelityfx_upscaler_dx12.dll. Set VICTORY_FIDELITYFX_DIR or [paths].fidelityfx_dir to its folder.",
@@ -276,9 +288,8 @@ pub fn run(
         };
         // SAFETY: the image stays mapped, nothing of it has run yet, and
         // `marks` / `mem_cbs` point to `'static` items.
-        let applied = unsafe {
-            victory_loader::recomp::apply_asked(image.base(), size, marks, 1, mem_cbs)
-        };
+        let applied =
+            unsafe { victory_loader::recomp::apply_asked(image.base(), size, marks, 1, mem_cbs) };
         victory_hle::recomp_mem::set_mode(applied.readback_mode);
         if applied.tables_active || applied.ring_replaced > 0 || applied.mem_active {
             victory_hle::recomp_mem::register_periodic_log(victory_loader::recomp::log_periodic);
@@ -303,7 +314,10 @@ pub fn run(
             // marks are a static.
             let done = unsafe { apply(image.base(), size, marks, &SITES) };
             let patched = done.iter().filter(|d| **d == Hooked::Done).count();
-            println!("renderer port 2: {patched} of {} descriptor record stores of the title patched", SITES.len());
+            println!(
+                "renderer port 2: {patched} of {} descriptor record stores of the title patched",
+                SITES.len()
+            );
             patched
         };
         // SAFETY: as above; this site is outside the recompiled fillers.
@@ -332,7 +346,9 @@ pub fn run(
                     title_interval_us(rate, false)
                 );
             }
-            None => println!("frame rate: our clock {ms} ms; the title's own rate (30) left as it is"),
+            None => {
+                println!("frame rate: our clock {ms} ms; the title's own rate (30) left as it is")
+            }
         }
     }
     // The output size and render scale (VICTORY_OUTPUT, VICTORY_RENDER_SCALE,
@@ -414,7 +430,9 @@ fn setup_button_prompts(
     );
 
     if force_gamepad || (!force_keys && gameinput::controls() == Controls::Pad) {
-        println!("prompts        gamepad pictures (VICTORY_CONTROLS=pad / VICTORY_PROMPTS=gamepad)");
+        println!(
+            "prompts        gamepad pictures (VICTORY_CONTROLS=pad / VICTORY_PROMPTS=gamepad)"
+        );
         return;
     }
 
@@ -513,7 +531,11 @@ fn timers(base: usize, size: usize) {
     if std::env::var("VICTORY_TIMER_LOG").ok().as_deref() != Some("1") {
         return;
     }
-    if TIMERS.iter().chain([&FRAME_US, &LIMITER_ON]).any(|&rva| rva + 0x14 > size) {
+    if TIMERS
+        .iter()
+        .chain([&FRAME_US, &LIMITER_ON])
+        .any(|&rva| rva + 0x14 > size)
+    {
         return;
     }
     std::thread::spawn(move || {
@@ -528,7 +550,12 @@ fn timers(base: usize, size: usize) {
                 .iter()
                 .map(|&t| {
                     let step = f32::from_bits(u32_at(t + 0xc));
-                    format!("{} {} {step:.4} {}", u32_at(t), u32_at(t + 4), u32_at(t + 0x10))
+                    format!(
+                        "{} {} {step:.4} {}",
+                        u32_at(t),
+                        u32_at(t + 4),
+                        u32_at(t + 0x10)
+                    )
                 })
                 .collect();
             eprintln!(

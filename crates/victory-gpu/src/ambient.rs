@@ -130,7 +130,8 @@ pub(crate) fn floor_gloss_fix_on() -> bool {
         return on;
     }
     static ENV: OnceLock<bool> = OnceLock::new();
-    let env_on = *ENV.get_or_init(|| crate::switch::env_override("VICTORY_FLOOR_GLOSS_FIX").unwrap_or(true));
+    let env_on =
+        *ENV.get_or_init(|| crate::switch::env_override("VICTORY_FLOOR_GLOSS_FIX").unwrap_or(true));
     crate::switch::live_or(crate::switch::LiveFlag::FloorGlossFix, env_on)
 }
 
@@ -144,7 +145,8 @@ pub(crate) fn ambient_safe_on() -> bool {
         return on;
     }
     static ENV: OnceLock<bool> = OnceLock::new();
-    let env_on = *ENV.get_or_init(|| crate::switch::env_override("VICTORY_AMBIENT_SAFE").unwrap_or(true));
+    let env_on =
+        *ENV.get_or_init(|| crate::switch::env_override("VICTORY_AMBIENT_SAFE").unwrap_or(true));
     crate::switch::live_or(crate::switch::LiveFlag::AmbientSafe, env_on)
 }
 
@@ -157,7 +159,12 @@ enum Set {
 
 fn parse(set: &str) -> Set {
     let set = set.trim();
-    let number = |t: &str| t.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    let number = |t: &str| {
+        t.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+    };
     match set.strip_prefix("constant:") {
         Some(level) => number(level).map_or(Set::Off, Set::Constant),
         None => number(set).map_or(Set::Off, Set::Estimate),
@@ -176,8 +183,10 @@ fn set() -> Set {
 
 /// The level and the creases' strength given while the title runs (bits of a
 /// number; NaN: none was), by the file of `VICTORY_SKIP_FILE`.
-static LIVE_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
-static LIVE_SHADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
+static LIVE_LEVEL: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
+static LIVE_SHADE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
 
 fn live(of: &std::sync::atomic::AtomicU32) -> Option<f32> {
     let v = f32::from_bits(of.load(std::sync::atomic::Ordering::Relaxed));
@@ -188,11 +197,23 @@ fn live(of: &std::sync::atomic::AtomicU32) -> Option<f32> {
 /// does not name is as the variables have it.
 pub(crate) fn read_live(text: &str) {
     let given = |name: &str| {
-        let value = text.lines().find_map(|l| l.trim().strip_prefix('@')?.strip_prefix(name)?.strip_prefix('='))?;
-        value.trim().parse::<f32>().ok().filter(|v| v.is_finite() && (0.0..=8.0).contains(v))
+        let value = text.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix('@')?
+                .strip_prefix(name)?
+                .strip_prefix('=')
+        })?;
+        value
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && (0.0..=8.0).contains(v))
     };
     for (of, name) in [(&LIVE_LEVEL, "ambient"), (&LIVE_SHADE, "shade")] {
-        of.store(given(name).unwrap_or(f32::NAN).to_bits(), std::sync::atomic::Ordering::Relaxed);
+        of.store(
+            given(name).unwrap_or(f32::NAN).to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 }
 
@@ -207,7 +228,11 @@ fn air() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| {
         let set = std::env::var("VICTORY_AMBIENT_AIR").unwrap_or_default();
-        set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0)
+        set.trim()
+            .parse()
+            .ok()
+            .filter(|v: &f32| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0)
     })
 }
 
@@ -254,9 +279,20 @@ fn settle() -> Option<Settle> {
         // gives the old 0.04 of the way a frame.
         let set = std::env::var("VICTORY_AMBIENT_SETTLE").unwrap_or_else(|_| "250,3".to_owned());
         let mut parts = set.split(',').map(|p| p.trim().parse::<f32>().ok());
-        let ms = parts.next().flatten().filter(|v| v.is_finite() && *v > 0.0)?;
-        let jump = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(3.0);
-        let fresh = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+        let ms = parts
+            .next()
+            .flatten()
+            .filter(|v| v.is_finite() && *v > 0.0)?;
+        let jump = parts
+            .next()
+            .flatten()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(3.0);
+        let fresh = parts
+            .next()
+            .flatten()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
         tracing::info!(
             ms,
             jump,
@@ -856,7 +892,10 @@ unsafe impl Send for Pass {}
 // SAFETY: as above.
 unsafe impl Sync for Pass {}
 
-fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<Pass> {
+fn make(
+    device: &ID3D12Device,
+    buffer: impl Fn(u64) -> Option<ID3D12Resource>,
+) -> windows::core::Result<Pass> {
     let mut root: Option<ID3D12RootSignature> = None;
     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
         let code = crate::host::compile(&format!("#define {part}\n{SOURCE}"), entry, s!("cs_5_1"))?;
@@ -867,7 +906,10 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
             }
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
-                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                CS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: code.as_ptr().cast(),
+                    BytecodeLength: code.len(),
+                },
                 ..Default::default()
             };
             device.CreateComputePipelineState(&desc)
@@ -882,7 +924,11 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     let air = pipeline("AIR", s!("clear_air"))?;
     let mut root_gloss: Option<ID3D12RootSignature> = None;
     let mut pipeline_gloss = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
-        let code = crate::host::compile(&format!("#define {part}\n{SOURCE_GLOSS}"), entry, s!("cs_5_1"))?;
+        let code = crate::host::compile(
+            &format!("#define {part}\n{SOURCE_GLOSS}"),
+            entry,
+            s!("cs_5_1"),
+        )?;
         // SAFETY: root signature is embedded in the shader bytecode.
         unsafe {
             if root_gloss.is_none() {
@@ -890,7 +936,10 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
             }
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root_gloss),
-                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                CS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: code.as_ptr().cast(),
+                    BytecodeLength: code.len(),
+                },
                 ..Default::default()
             };
             device.CreateComputePipelineState(&desc)
@@ -952,7 +1001,10 @@ pub(crate) fn ambient_fast_on() -> bool {
 }
 
 fn uav_barrier(list: &ID3D12GraphicsCommandList) {
-    let barrier = D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, ..Default::default() };
+    let barrier = D3D12_RESOURCE_BARRIER {
+        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+        ..Default::default()
+    };
     // SAFETY: an open list; the barrier names no resource.
     unsafe { list.ResourceBarrier(&[barrier]) };
 }
@@ -1008,7 +1060,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         Set::Constant(level) => (0.0, level),
     };
     let gloss_fix = floor_gloss_fix_on();
-    if matches!(role, Role::Reflect(_)) && (!gloss_fix || constant > 0.0 || !INTERIOR_READY.load(Ordering::Relaxed)) {
+    if matches!(role, Role::Reflect(_))
+        && (!gloss_fix || constant > 0.0 || !INTERIOR_READY.load(Ordering::Relaxed))
+    {
         return false;
     }
     if role != Role::Radiance && constant == 0.0 && !KEPT.load(Ordering::Relaxed) {
@@ -1044,7 +1098,10 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[10] = air().to_bits();
     words[11] = u32::from(crate::lightprobe::on())
         | (u32::from(safe) << 1)
-        | (u32::from(crate::live_off!(crate::switch::LiveFlag::AmbientLarpFall, "VICTORY_AMBIENT_LARPFALL")) << 2);
+        | (u32::from(crate::live_off!(
+            crate::switch::LiveFlag::AmbientLarpFall,
+            "VICTORY_AMBIENT_LARPFALL"
+        )) << 2);
     words[12] = settle().map_or(0.0, |s| s.jump).to_bits();
     words[13] = settle().map_or(0.0, |s| s.fresh).to_bits();
     words[14] = (frame_ms(role) / 1000.0).to_bits();
@@ -1110,7 +1167,11 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 Role::Air => {
                     uav_barrier(l);
                     l.SetPipelineState(&pass.air);
-                    l.Dispatch(views.size[0].div_ceil(8), views.size[1].div_ceil(8), views.slices.div_ceil(2));
+                    l.Dispatch(
+                        views.size[0].div_ceil(8),
+                        views.size[1].div_ceil(8),
+                        views.slices.div_ceil(2),
+                    );
                     uav_barrier(l);
                 }
                 Role::Resolve { .. } => {
@@ -1144,13 +1205,23 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                     run(&pass.mean, 1, 1, 1);
                     KEPT.store(true, Ordering::Relaxed);
                 }
-                Role::Air => run(&pass.air, views.size[0].div_ceil(8), views.size[1].div_ceil(8), views.slices.div_ceil(2)),
+                Role::Air => run(
+                    &pass.air,
+                    views.size[0].div_ceil(8),
+                    views.size[1].div_ceil(8),
+                    views.slices.div_ceil(2),
+                ),
                 Role::Resolve { .. } => {
                     if constant == 0.0 {
                         run(&pass.place, 8, 9, 1);
                         run(&pass.gather, 20, 45, 1);
                     }
-                    run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
+                    run(
+                        &pass.raise,
+                        views.size[0].div_ceil(8),
+                        views.size[1].div_ceil(8),
+                        1,
+                    );
                 }
                 Role::Reflect(_) => unreachable!(),
             }
@@ -1194,10 +1265,22 @@ mod tests {
 
     #[test]
     fn roles_by_name() {
-        assert_eq!(role(b"..CS_ScreenProbes_TemporalResolve_a911b49c_Wrapped.."), Some(Role::Resolve { cb: false }));
-        assert_eq!(role(b"..CS_ScreenProbes_TemporalResolve_CB_a911b49c_Wrapped.."), Some(Role::Resolve { cb: true }));
-        assert_eq!(role(b"..CS_CacheScreenSpaceRadiance_eed2fc35.."), Some(Role::Radiance));
-        assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
+        assert_eq!(
+            role(b"..CS_ScreenProbes_TemporalResolve_a911b49c_Wrapped.."),
+            Some(Role::Resolve { cb: false })
+        );
+        assert_eq!(
+            role(b"..CS_ScreenProbes_TemporalResolve_CB_a911b49c_Wrapped.."),
+            Some(Role::Resolve { cb: true })
+        );
+        assert_eq!(
+            role(b"..CS_CacheScreenSpaceRadiance_eed2fc35.."),
+            Some(Role::Radiance)
+        );
+        assert_eq!(
+            role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"),
+            Some(Role::Air)
+        );
         assert_eq!(
             role(b"CS_TemporalResolve2_Opaque_FrameStatistics_f60c8f41"),
             Some(Role::Reflect(ReflectKind::Opaque2))
@@ -1234,7 +1317,8 @@ mod tests {
             if let Some(d) = dbg {
                 d.EnableDebugLayer();
             }
-            let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)) else {
+            let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
+            else {
                 return;
             };
             let Ok(adapter) = factory.EnumAdapters(0) else {
@@ -1249,25 +1333,49 @@ mod tests {
             if let Some(iq) = &info_queue {
                 iq.ClearStoredMessages();
             }
-            let make_buf = |bytes: u64, heap_ty: D3D12_HEAP_TYPE, state: D3D12_RESOURCE_STATES, flags: D3D12_RESOURCE_FLAGS| -> Option<ID3D12Resource> {
-                let heap = D3D12_HEAP_PROPERTIES { Type: heap_ty, ..Default::default() };
+            let make_buf = |bytes: u64,
+                            heap_ty: D3D12_HEAP_TYPE,
+                            state: D3D12_RESOURCE_STATES,
+                            flags: D3D12_RESOURCE_FLAGS|
+             -> Option<ID3D12Resource> {
+                let heap = D3D12_HEAP_PROPERTIES {
+                    Type: heap_ty,
+                    ..Default::default()
+                };
                 let desc = D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
                     Width: bytes,
                     Height: 1,
                     DepthOrArraySize: 1,
                     MipLevels: 1,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                     Flags: flags,
                     ..Default::default()
                 };
                 let mut r = None;
-                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut r).ok()?;
+                device
+                    .CreateCommittedResource(
+                        &heap,
+                        D3D12_HEAP_FLAG_NONE,
+                        &desc,
+                        state,
+                        None,
+                        &mut r,
+                    )
+                    .ok()?;
                 r
             };
             let pass = make(&device, |bytes| {
-                make_buf(bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+                make_buf(
+                    bytes,
+                    D3D12_HEAP_TYPE_DEFAULT,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                )
             })
             .expect("ambient pass compiles");
 
@@ -1277,11 +1385,18 @@ mod tests {
                     ..Default::default()
                 })
                 .expect("queue");
-            let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).expect("alloc");
-            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
+            let alloc: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .expect("alloc");
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None)
+                .expect("list");
 
             // Create a 640x360 R32_FLOAT depth texture + SRV/UAV descriptor heap.
-            let tex_heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let tex_heap = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_DEFAULT,
+                ..Default::default()
+            };
             let depth_desc = D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                 Width: 640,
@@ -1289,13 +1404,23 @@ mod tests {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT_R32_FLOAT,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
                 ..Default::default()
             };
             let mut depth_tex: Option<ID3D12Resource> = None;
             device
-                .CreateCommittedResource(&tex_heap, D3D12_HEAP_FLAG_NONE, &depth_desc, D3D12_RESOURCE_STATE_COMMON, None, &mut depth_tex)
+                .CreateCommittedResource(
+                    &tex_heap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &depth_desc,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    None,
+                    &mut depth_tex,
+                )
                 .expect("depth tex");
             let depth_tex = depth_tex.unwrap();
 
@@ -1307,37 +1432,60 @@ mod tests {
                     NodeMask: 0,
                 })
                 .expect("srv heap");
-            let inc = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+            let inc = device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+                as usize;
             let cpu0 = srv_heap.GetCPUDescriptorHandleForHeapStart();
             let srv_desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
                 Format: DXGI_FORMAT_R32_FLOAT,
                 ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
                 Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
                 Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-                    Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+                    Texture2D: D3D12_TEX2D_SRV {
+                        MipLevels: 1,
+                        ..Default::default()
+                    },
                 },
             };
             device.CreateShaderResourceView(&depth_tex, Some(&srv_desc), cpu0);
-            let dummy_uav_buf = make_buf(256, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS).unwrap();
+            let dummy_uav_buf = make_buf(
+                256,
+                D3D12_HEAP_TYPE_DEFAULT,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            )
+            .unwrap();
             let uav_desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
                 Format: DXGI_FORMAT_R32_FLOAT,
                 ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
                 Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
-                    Buffer: D3D12_BUFFER_UAV { NumElements: 64, ..Default::default() },
+                    Buffer: D3D12_BUFFER_UAV {
+                        NumElements: 64,
+                        ..Default::default()
+                    },
                 },
             };
             device.CreateUnorderedAccessView(
                 &dummy_uav_buf,
                 None,
                 Some(&uav_desc),
-                D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu0.ptr + inc },
+                D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: cpu0.ptr + inc,
+                },
             );
 
             // Populate deterministic non-trivial cell radiance & 3D positions in an UPLOAD buffer.
-            let cells_up = make_buf(CELL_BYTES, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE).unwrap();
+            let cells_up = make_buf(
+                CELL_BYTES,
+                D3D12_HEAP_TYPE_UPLOAD,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+                D3D12_RESOURCE_FLAG_NONE,
+            )
+            .unwrap();
             let mut ptr = std::ptr::null_mut();
             cells_up.Map(0, None, Some(&mut ptr)).expect("map cells_up");
-            let f4 = std::slice::from_raw_parts_mut(ptr.cast::<[f32; 4]>(), (2 * CELLS + 1) as usize);
+            let f4 =
+                std::slice::from_raw_parts_mut(ptr.cast::<[f32; 4]>(), (2 * CELLS + 1) as usize);
             for i in 0..CELLS as usize {
                 let x = (i % 64) as f32 / 64.0;
                 let y = (i / 64) as f32 / 36.0;
@@ -1347,18 +1495,54 @@ mod tests {
             }
             cells_up.Unmap(0, None);
 
-            let out_base = make_buf(POINT_BYTES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS).unwrap();
-            let out_fast = make_buf(POINT_BYTES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS).unwrap();
-            let rb_base = make_buf(POINT_BYTES, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE).unwrap();
-            let rb_fast = make_buf(POINT_BYTES, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE).unwrap();
+            let out_base = make_buf(
+                POINT_BYTES,
+                D3D12_HEAP_TYPE_DEFAULT,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            )
+            .unwrap();
+            let out_fast = make_buf(
+                POINT_BYTES,
+                D3D12_HEAP_TYPE_DEFAULT,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            )
+            .unwrap();
+            let rb_base = make_buf(
+                POINT_BYTES,
+                D3D12_HEAP_TYPE_READBACK,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_FLAG_NONE,
+            )
+            .unwrap();
+            let rb_fast = make_buf(
+                POINT_BYTES,
+                D3D12_HEAP_TYPE_READBACK,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_FLAG_NONE,
+            )
+            .unwrap();
 
             let mut qheap: Option<ID3D12QueryHeap> = None;
-            device.CreateQueryHeap(
-                &D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 4, NodeMask: 0 },
-                &mut qheap,
-            ).expect("qheap");
+            device
+                .CreateQueryHeap(
+                    &D3D12_QUERY_HEAP_DESC {
+                        Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
+                        Count: 4,
+                        NodeMask: 0,
+                    },
+                    &mut qheap,
+                )
+                .expect("qheap");
             let qheap = qheap.unwrap();
-            let qrb = make_buf(32, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE).unwrap();
+            let qrb = make_buf(
+                32,
+                D3D12_HEAP_TYPE_READBACK,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_FLAG_NONE,
+            )
+            .unwrap();
 
             let mut words = [0u32; 16];
             words[4] = 0.1f32.to_bits();
@@ -1377,7 +1561,12 @@ mod tests {
             list.SetComputeRootSignature(&pass.root);
             list.SetComputeRoot32BitConstants(0, 16, words.as_ptr().cast(), 0);
             list.SetComputeRootDescriptorTable(1, gpu0);
-            list.SetComputeRootDescriptorTable(2, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu0.ptr + inc as u64 });
+            list.SetComputeRootDescriptorTable(
+                2,
+                D3D12_GPU_DESCRIPTOR_HANDLE {
+                    ptr: gpu0.ptr + inc as u64,
+                },
+            );
             list.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
             list.SetComputeRootUnorderedAccessView(5, pass.stats.GetGPUVirtualAddress());
 
@@ -1400,8 +1589,16 @@ mod tests {
             list.EndQuery(&qheap, D3D12_QUERY_TYPE_TIMESTAMP, 3);
 
             list.ResourceBarrier(&[
-                crate::host::transition(&out_base, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
-                crate::host::transition(&out_fast, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                crate::host::transition(
+                    &out_base,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                ),
+                crate::host::transition(
+                    &out_fast,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                ),
             ]);
             list.CopyBufferRegion(&rb_base, 0, &out_base, 0, POINT_BYTES);
             list.CopyBufferRegion(&rb_fast, 0, &out_fast, 0, POINT_BYTES);
@@ -1442,9 +1639,15 @@ mod tests {
             }
             rb_base.Unmap(0, None);
             rb_fast.Unmap(0, None);
-            eprintln!("RX 580 ambient gather benchmark: baseline={base_ms:.3} ms, gather_fast(Wave64+LDS)={fast_ms:.3} ms, speedup={:.2}x, max_diff={max_diff:.2e}, non_zero={non_zero}/{n}", base_ms / fast_ms.max(1e-6));
+            eprintln!(
+                "RX 580 ambient gather benchmark: baseline={base_ms:.3} ms, gather_fast(Wave64+LDS)={fast_ms:.3} ms, speedup={:.2}x, max_diff={max_diff:.2e}, non_zero={non_zero}/{n}",
+                base_ms / fast_ms.max(1e-6)
+            );
             assert!(non_zero > n / 2, "expected non-trivial output");
-            assert!(max_diff < 1e-4, "gather_fast diverged from baseline: max_diff={max_diff}");
+            assert!(
+                max_diff < 1e-4,
+                "gather_fast diverged from baseline: max_diff={max_diff}"
+            );
 
             if let Some(iq) = &info_queue {
                 let mut errors = 0u64;
@@ -1456,13 +1659,18 @@ mod tests {
                         let msg = mem.as_mut_ptr().cast::<D3D12_MESSAGE>();
                         if iq.GetMessage(i, Some(msg), &mut len).is_ok() {
                             let sev = (*msg).Severity;
-                            if sev == D3D12_MESSAGE_SEVERITY_ERROR || sev == D3D12_MESSAGE_SEVERITY_CORRUPTION {
+                            if sev == D3D12_MESSAGE_SEVERITY_ERROR
+                                || sev == D3D12_MESSAGE_SEVERITY_CORRUPTION
+                            {
                                 errors += 1;
                             }
                         }
                     }
                 }
-                assert_eq!(errors, 0, "D3D12 Debug Layer reported errors in ambient gather_fast test");
+                assert_eq!(
+                    errors, 0,
+                    "D3D12 Debug Layer reported errors in ambient gather_fast test"
+                );
             }
         }
     }

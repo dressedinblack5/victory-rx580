@@ -110,7 +110,9 @@ fn split() -> bool {
 #[cfg(windows)]
 pub(crate) fn cuts() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    waits() && split() && *ON.get_or_init(|| std::env::var_os("VICTORY_CUT_WAITS").is_none_or(|v| v != "0"))
+    waits()
+        && split()
+        && *ON.get_or_init(|| std::env::var_os("VICTORY_CUT_WAITS").is_none_or(|v| v != "0"))
 }
 
 /// Whether a present runs what queues still hold (on by default: a wait
@@ -372,10 +374,15 @@ pub(crate) fn release_held(all: bool) {
                         // each range shaders write compared once).
                         #[cfg(feature = "diagnostics")]
                         {
-                            let waits = held.iter().take_while(|h| matches!(h, Held::Value(_))).count();
+                            let waits = held
+                                .iter()
+                                .take_while(|h| matches!(h, Held::Value(_)))
+                                .count();
                             if waits > 0
                                 && matches!(held.get(waits), Some(Held::Run(..)))
-                                && held[..waits].iter().all(|h| matches!(h, Held::Value(w) if w.met()))
+                                && held[..waits]
+                                    .iter()
+                                    .all(|h| matches!(h, Held::Value(w) if w.met()))
                             {
                                 crate::copystat::add(crate::copystat::C::PartsTogether, 1);
                             }
@@ -597,7 +604,11 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
             if !unmet.is_empty() {
                 static SEEN: AtomicU64 = AtomicU64::new(0);
                 if SEEN.fetch_add(1, Ordering::Relaxed) < 8 {
-                    tracing::info!(kind = queue(this).kind, ?unmet, "a submission is held for a memory value");
+                    tracing::info!(
+                        kind = queue(this).kind,
+                        ?unmet,
+                        "a submission is held for a memory value"
+                    );
                 }
                 lock(&queue(this).held).extend(unmet.into_iter().map(Held::Value));
                 let mut waiting = lock(&WAITING);
@@ -693,7 +704,10 @@ fn planes_seen(planes: u32, parameters: *const Plane) -> bool {
 fn overlay_resource(parameters: *const Plane) -> Option<This> {
     // Read only the second prefix at the 72-byte retail PresentX stride. A
     // caller using a different layout can still present its base plane safely.
-    let second = parameters.cast::<RetailPlane>().wrapping_add(1).cast::<u8>();
+    let second = parameters
+        .cast::<RetailPlane>()
+        .wrapping_add(1)
+        .cast::<u8>();
     let mut prefix = [0; size_of::<Plane>()];
     if !crate::host::read_into(second, &mut prefix) {
         return None;
@@ -771,11 +785,21 @@ extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
         {
             static CALLS: AtomicU64 = AtomicU64::new(0);
             if CALLS.fetch_add(1, Ordering::Relaxed) < 8 {
-                tracing::info!(kind = queue(this).kind, now, value, "a queue is told to wait for a fence");
+                tracing::info!(
+                    kind = queue(this).kind,
+                    now,
+                    value,
+                    "a queue is told to wait for a fence"
+                );
             }
         }
         #[cfg(feature = "diagnostics")]
-        crate::capture::op(this as usize, || format!("WAIT queue kind {} for fence {fence:?} value {value} (now {now})", queue(this).kind));
+        crate::capture::op(this as usize, || {
+            format!(
+                "WAIT queue kind {} for fence {fence:?} value {value} (now {now})",
+                queue(this).kind
+            )
+        });
         if behind::on() && waits() {
             behind::wait(this, fence, value);
             return S_OK;
@@ -844,7 +868,8 @@ impl Written {
             Written::GpuTimestamp => {
                 static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
                 let elapsed = START.get_or_init(std::time::Instant::now).elapsed();
-                let now = (elapsed.as_nanos() / (1_000_000_000 / u128::from(TIMESTAMP_FREQUENCY))) as u64;
+                let now =
+                    (elapsed.as_nanos() / (1_000_000_000 / u128::from(TIMESTAMP_FREQUENCY))) as u64;
                 #[cfg(all(windows, feature = "diagnostics"))]
                 crate::host::spans::stamped(at as usize, now);
                 as_loaded(now, at as usize, gpu_load())
@@ -874,7 +899,10 @@ impl Written {
 fn gpu_load() -> u64 {
     static LOAD: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *LOAD.get_or_init(|| {
-        let ms = std::env::var("VICTORY_GPU_LOAD_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+        let ms = std::env::var("VICTORY_GPU_LOAD_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
         ms * (TIMESTAMP_FREQUENCY / 1000)
     })
 }
@@ -999,30 +1027,40 @@ extern "system" fn present(
         };
         let take_copy = |resource: This| {
             crate::resource::host_copy(resource).map(|copy| {
-                let state = crate::resource::host_transition(resource, COPY_SOURCE).map_or(COPY_SOURCE, |(_, before)| before);
+                let state = crate::resource::host_transition(resource, COPY_SOURCE)
+                    .map_or(COPY_SOURCE, |(_, before)| before);
                 crate::resource::host_transition(resource, state);
                 // (Lists not translated yet leave it in no state yet: the
                 // one it is in when its turn in the line comes.)
-                let state = if crate::list::thin::wanted() { u32::MAX } else { state };
+                let state = if crate::list::thin::wanted() {
+                    u32::MAX
+                } else {
+                    state
+                };
                 (resource as usize, copy, state)
             })
         };
         let texture = base_res.and_then(take_copy);
-        let overlay = (planes > 1 && !plane_parameters.is_null() && planes_seen(planes, plane_parameters))
-            .then(|| {
-                let ov = overlay_resource(plane_parameters)
-                    .filter(|&over_res| base_res != Some(over_res))
-                    .and_then(take_copy);
-                if ov.is_none() {
-                    static MISS: AtomicU64 = AtomicU64::new(0);
-                    let n = MISS.fetch_add(1, Ordering::Relaxed);
-                    if n < 4 || n % 600 == 0 {
-                        tracing::warn!(frame, planes, "PresentX had >1 plane but overlay resource was missing or unknown");
+        let overlay =
+            (planes > 1 && !plane_parameters.is_null() && planes_seen(planes, plane_parameters))
+                .then(|| {
+                    let ov = overlay_resource(plane_parameters)
+                        .filter(|&over_res| base_res != Some(over_res))
+                        .and_then(take_copy);
+                    if ov.is_none() {
+                        static MISS: AtomicU64 = AtomicU64::new(0);
+                        let n = MISS.fetch_add(1, Ordering::Relaxed);
+                        if n < 4 || n % 600 == 0 {
+                            tracing::warn!(
+                                frame,
+                                planes,
+                                "PresentX had >1 plane but overlay resource was missing or unknown"
+                            );
+                        }
                     }
-                }
-                ov
-            })
-            .flatten();
+                    ov
+                })
+                .flatten();
         let resource = texture.as_ref().map_or(0, |t| t.0);
         behind::present(
             this,
@@ -1055,8 +1093,9 @@ extern "system" fn present(
                     .filter(|&over_res| over_res != resource)
                     .and_then(|over_res| {
                         crate::resource::host_resource(over_res).map(|over_tex| {
-                            let over_state = crate::resource::host_transition(over_res, COPY_SOURCE)
-                                .map_or(COPY_SOURCE, |(_, before)| before);
+                            let over_state =
+                                crate::resource::host_transition(over_res, COPY_SOURCE)
+                                    .map_or(COPY_SOURCE, |(_, before)| before);
                             (over_res, over_tex, over_state)
                         })
                     });
@@ -1064,7 +1103,11 @@ extern "system" fn present(
                     static MISS_SYNC: AtomicU64 = AtomicU64::new(0);
                     let n = MISS_SYNC.fetch_add(1, Ordering::Relaxed);
                     if n < 4 || n % 600 == 0 {
-                        tracing::warn!(frame, planes, "PresentX had >1 plane but overlay resource was missing or unknown");
+                        tracing::warn!(
+                            frame,
+                            planes,
+                            "PresentX had >1 plane but overlay resource was missing or unknown"
+                        );
                     }
                 }
                 ov
@@ -1074,7 +1117,10 @@ extern "system" fn present(
             texture,
             state,
             overlay.as_ref().map(|(_, tex, st)| (*tex, *st)),
-            Shown { frame, resource: resource as usize },
+            Shown {
+                frame,
+                resource: resource as usize,
+            },
         );
         crate::resource::host_transition(resource, state);
         if let Some((over_res, _, over_state)) = overlay {
@@ -1284,10 +1330,18 @@ extern "system" fn copy_page_mappings(
         if maps_aside::clear_of(&gathered, pool, u64::from(pool_pages) * PAGE) {
             if !ok {
                 static ONCE: std::sync::Once = std::sync::Once::new();
-                ONCE.call_once(|| tracing::warn!(pool = format_args!("{pool:#x}"), "a page mapping asked for pages outside its pool"));
+                ONCE.call_once(|| {
+                    tracing::warn!(
+                        pool = format_args!("{pool:#x}"),
+                        "a page mapping asked for pages outside its pool"
+                    )
+                });
             }
             let done = maps_aside::send(gathered, maps_aside::unmap_now());
-            behind::value_wait(this, crate::list::ValueWait::at_least(maps_aside::done_at(), done));
+            behind::value_wait(
+                this,
+                crate::list::ValueWait::at_least(maps_aside::done_at(), done),
+            );
             return S_OK;
         }
         maps_aside::settled(maps_aside::Wait::AtOnce);
@@ -1299,7 +1353,9 @@ extern "system" fn copy_page_mappings(
     }
     if !ok {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!(pool = format_args!("{pool:#x}"), "a page mapping failed"));
+        ONCE.call_once(|| {
+            tracing::warn!(pool = format_args!("{pool:#x}"), "a page mapping failed")
+        });
     }
     S_OK
 }
@@ -1342,7 +1398,10 @@ mod maps_aside {
     }
 
     pub(super) fn on() -> bool {
-        crate::live_off!(crate::switch::LiveFlag::PageMapAside, "VICTORY_PAGE_MAP_ASIDE") && started()
+        crate::live_off!(
+            crate::switch::LiveFlag::PageMapAside,
+            "VICTORY_PAGE_MAP_ASIDE"
+        ) && started()
     }
 
     fn wait_all() -> bool {
@@ -1358,14 +1417,23 @@ mod maps_aside {
     fn started() -> bool {
         static STARTED: OnceLock<bool> = OnceLock::new();
         *STARTED.get_or_init(|| {
-            let ok = std::thread::Builder::new().name("victory-page-maps".into()).spawn(work).is_ok();
-            tracing::info!(ok, "page mappings are made by a thread of ours (VICTORY_PAGE_MAP_ASIDE=1)");
+            let ok = std::thread::Builder::new()
+                .name("victory-page-maps".into())
+                .spawn(work)
+                .is_ok();
+            tracing::info!(
+                ok,
+                "page mappings are made by a thread of ours (VICTORY_PAGE_MAP_ASIDE=1)"
+            );
             ok
         })
     }
 
     fn run(ranges: &[(u64, u64, u64)]) -> bool {
-        match (crate::resource::many_page_mapper(), crate::resource::page_mapper()) {
+        match (
+            crate::resource::many_page_mapper(),
+            crate::resource::page_mapper(),
+        ) {
             (Some(many), _) => many(ranges),
             (None, Some(map)) => ranges.iter().all(|&(to, from, len)| map(to, from, len)),
             (None, None) => false,
@@ -1373,7 +1441,9 @@ mod maps_aside {
     }
 
     fn work() {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+        };
         // SAFETY: this thread's own priority.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
         MAPPER.set(true);
@@ -1432,17 +1502,22 @@ mod maps_aside {
     }
 
     pub(super) fn clear_of(ranges: &[(u64, u64, u64)], pool: u64, bytes: u64) -> bool {
-        ranges.iter().all(|&(to, _, len)| to.saturating_add(len) <= pool || to >= pool.saturating_add(bytes))
+        ranges
+            .iter()
+            .all(|&(to, _, len)| to.saturating_add(len) <= pool || to >= pool.saturating_add(bytes))
     }
 
     pub(super) fn send(ranges: Vec<(u64, u64, u64)>, unmap: bool) -> u64 {
         started();
         let ranges = if unmap {
-            let gone: Vec<(u64, u64, u64)> = ranges.iter().map(|&(to, _, len)| (to, 0, len)).collect();
+            let gone: Vec<(u64, u64, u64)> =
+                ranges.iter().map(|&(to, _, len)| (to, 0, len)).collect();
             settled(Wait::AtOnce);
             if !run(&gone) {
                 static ONCE: std::sync::Once = std::sync::Once::new();
-                ONCE.call_once(|| tracing::warn!("a page unmapping failed (VICTORY_PAGE_UNMAP_NOW)"));
+                ONCE.call_once(|| {
+                    tracing::warn!("a page unmapping failed (VICTORY_PAGE_UNMAP_NOW)")
+                });
             }
             ranges.into_iter().filter(|r| r.1 != 0).collect()
         } else {
@@ -1453,7 +1528,10 @@ mod maps_aside {
         let touched = touched(&ranges);
         let mut batches = BATCHES.lock().unwrap_or_else(|e| e.into_inner());
         let number = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
-        TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).push_back((number, touched));
+        TOUCHED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back((number, touched));
         batches.push_back((number, ranges));
         STATS[DEEPEST].fetch_max(batches.len() as u64, Ordering::Relaxed);
         MORE.notify_one();
@@ -1463,7 +1541,12 @@ mod maps_aside {
     fn touched(ranges: &[(u64, u64, u64)]) -> Vec<(u64, u64)> {
         let mut all: Vec<(u64, u64)> = ranges
             .iter()
-            .flat_map(|&(to, from, len)| [Some((to, to + len)), (from != 0).then_some((from, from + len))])
+            .flat_map(|&(to, from, len)| {
+                [
+                    Some((to, to + len)),
+                    (from != 0).then_some((from, from + len)),
+                ]
+            })
             .flatten()
             .collect();
         all.sort_unstable();
@@ -1494,7 +1577,11 @@ mod maps_aside {
             touched
                 .iter()
                 .rev()
-                .find(|(_, pages)| spans.iter().any(|&(start, end)| overlaps(pages, start, end)))
+                .find(|(_, pages)| {
+                    spans
+                        .iter()
+                        .any(|&(start, end)| overlaps(pages, start, end))
+                })
                 .map(|(number, _)| *number)
         };
         last.is_some_and(|last| until(last, Wait::TitleMap))
@@ -1703,7 +1790,10 @@ mod tests {
     #[test]
     fn a_pair_of_timestamps_shows_the_load_it_is_given() {
         let (start, end) = (0xd_0419_6698, 0xd_0419_6690);
-        assert_eq!(as_loaded(5_000_000, end, 4_000_000) - as_loaded(5_000_000, start, 4_000_000), 4_000_000);
+        assert_eq!(
+            as_loaded(5_000_000, end, 4_000_000) - as_loaded(5_000_000, start, 4_000_000),
+            4_000_000
+        );
         assert_eq!(as_loaded(5_000_000, start, 0), 5_000_000);
         assert_eq!(as_loaded(5, start, 100), 1);
     }

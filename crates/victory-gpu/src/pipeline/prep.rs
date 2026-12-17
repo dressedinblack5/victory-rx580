@@ -148,7 +148,8 @@ impl Controller {
         self.listing_done.store(false, Ordering::Release);
         self.dxcache_capped.store(false, Ordering::Relaxed);
         *self.rate.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), 0));
-        self.state.store(PrepState::Waiting as u8, Ordering::Release);
+        self.state
+            .store(PrepState::Waiting as u8, Ordering::Release);
     }
 
     /// Records `n` pipelines added to the preparation batch.
@@ -195,7 +196,12 @@ impl Controller {
             if matches!(prev, PrepState::Waiting | PrepState::SkippedBackground)
                 && self
                     .state
-                    .compare_exchange(prev as u8, PrepState::Done as u8, Ordering::AcqRel, Ordering::Acquire)
+                    .compare_exchange(
+                        prev as u8,
+                        PrepState::Done as u8,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
                     .is_ok()
             {
                 tracing::info!(
@@ -331,10 +337,16 @@ impl Controller {
     pub fn snapshot(&self) -> PrepSnapshot {
         let state = self.state();
         let total = self.total.load(Ordering::Relaxed);
-        let made = self.made.load(Ordering::Relaxed).min(total.max(self.made.load(Ordering::Relaxed)));
+        let made = self
+            .made
+            .load(Ordering::Relaxed)
+            .min(total.max(self.made.load(Ordering::Relaxed)));
         let pending = total.saturating_sub(made);
         let listing_done = self.listing_done.load(Ordering::Acquire);
-        let eta_secs = if pending > 0 && (state == PrepState::Waiting || (state == PrepState::SkippedBackground && self.background_enabled())) {
+        let eta_secs = if pending > 0
+            && (state == PrepState::Waiting
+                || (state == PrepState::SkippedBackground && self.background_enabled()))
+        {
             let anchor = *self.rate.lock().unwrap_or_else(|e| e.into_inner());
             anchor.and_then(|(started, start_made)| {
                 let elapsed = started.elapsed().as_secs_f64();
@@ -372,8 +384,12 @@ impl Controller {
         let mut finish_token: Option<u64> = None;
         let mut skip_token: Option<u64> = None;
         for line in text.lines() {
-            let Some(rest) = line.trim().strip_prefix('@') else { continue };
-            let Some((k, v)) = rest.split_once('=') else { continue };
+            let Some(rest) = line.trim().strip_prefix('@') else {
+                continue;
+            };
+            let Some((k, v)) = rest.split_once('=') else {
+                continue;
+            };
             let k = k.trim();
             let v = v.trim();
             if k.eq_ignore_ascii_case("pipeprep_bg") {
@@ -403,7 +419,12 @@ impl Controller {
         }
         if let Some(tok) = finish_token {
             let prev = self.last_finish_token.load(Ordering::Relaxed);
-            if tok > prev && self.last_finish_token.compare_exchange(prev, tok, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if tok > prev
+                && self
+                    .last_finish_token
+                    .compare_exchange(prev, tok, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
                 // Ignore a stale token that was already sitting in skip.txt at boot (prev == 0 and state != SkippedBackground).
                 if prev != 0 || self.state() == PrepState::SkippedBackground {
                     if self.request_resume_wait() {
@@ -414,7 +435,12 @@ impl Controller {
         }
         if let Some(tok) = skip_token {
             let prev = self.last_skip_token.load(Ordering::Relaxed);
-            if tok > prev && self.last_skip_token.compare_exchange(prev, tok, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if tok > prev
+                && self
+                    .last_skip_token
+                    .compare_exchange(prev, tok, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
                 if prev != 0 || self.state() == PrepState::Waiting {
                     self.request_skip();
                 }
@@ -570,16 +596,23 @@ fn status_file_path() -> Option<PathBuf> {
 /// Atomically writes the current controller snapshot to `pipeprep.txt` for the
 /// Mod Menu (throttled to 500 ms unless `force` is true).
 pub(crate) fn write_status_file(force: bool) {
-    let Some(path) = status_file_path() else { return };
+    let Some(path) = status_file_path() else {
+        return;
+    };
     {
-        let mut last = CONTROLLER.last_status_write.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = CONTROLLER
+            .last_status_write
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if !force && last.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
             return;
         }
         *last = Some(Instant::now());
     }
     let snap = CONTROLLER.snapshot();
-    let eta = snap.eta_secs.map_or_else(|| "-1".to_owned(), |s| s.to_string());
+    let eta = snap
+        .eta_secs
+        .map_or_else(|| "-1".to_owned(), |s| s.to_string());
     let text = format!(
         "state={}\nmade={}\ntotal={}\npending={}\neta_s={}\nbg={}\ndxcache_mb={}\ncapped={}\n",
         snap.state.as_str(),
@@ -619,7 +652,10 @@ mod tests {
             c.note_finished();
         }
         let s = c.snapshot();
-        assert_eq!((s.state, s.made, s.total, s.pending), (PrepState::Waiting, 25, 100, 75));
+        assert_eq!(
+            (s.state, s.made, s.total, s.pending),
+            (PrepState::Waiting, 25, 100, 75)
+        );
 
         // Skip releases input immediately; workers keep background compiling.
         assert!(c.request_skip());

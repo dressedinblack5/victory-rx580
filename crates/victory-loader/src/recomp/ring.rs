@@ -14,7 +14,10 @@
 //! inlined Rust function, falling back to the title's page-acquisition slow
 //! path (`+0x4d9f450` / `+0x4e32460`) only when a 256 KiB page runs out.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::{Relaxed, Release}};
+use std::sync::atomic::{
+    AtomicU32, AtomicU64, AtomicUsize,
+    Ordering::{Relaxed, Release},
+};
 
 use super::{FunctionTarget, RecompStatus};
 
@@ -39,23 +42,23 @@ const PAGE_RECORD_STRIDE: usize = 0x58;
 const PAGE_RECORD_USERS_OFF: usize = 0x20;
 
 pub(crate) const BUMP_FAST_PROLOGUE: &[u8] = &[
-    0x4c, 0x8b, 0x91, 0x90, 0x00, 0x00, 0x00, 0x4c, 0x8b, 0x1d, 0x0a, 0x18,
-    0x84, 0x02, 0x89, 0xd0, 0x44, 0x8b, 0x89, 0x98, 0x00, 0x00, 0x00, 0x41,
+    0x4c, 0x8b, 0x91, 0x90, 0x00, 0x00, 0x00, 0x4c, 0x8b, 0x1d, 0x0a, 0x18, 0x84, 0x02, 0x89, 0xd0,
+    0x44, 0x8b, 0x89, 0x98, 0x00, 0x00, 0x00, 0x41,
 ];
 
 pub(crate) const INC_USERS_PROLOGUE: &[u8] = &[
-    0x48, 0x89, 0xc8, 0x48, 0x2b, 0x05, 0x8e, 0xfd, 0x83, 0x02, 0x8b, 0x0d,
-    0x9c, 0xfd, 0x83, 0x02, 0x31, 0xd2, 0x48, 0xf7, 0xf1, 0x48, 0x8b, 0x0d,
+    0x48, 0x89, 0xc8, 0x48, 0x2b, 0x05, 0x8e, 0xfd, 0x83, 0x02, 0x8b, 0x0d, 0x9c, 0xfd, 0x83, 0x02,
+    0x31, 0xd2, 0x48, 0xf7, 0xf1, 0x48, 0x8b, 0x0d,
 ];
 
 pub(crate) const ALLOC_GFX_PROLOGUE: &[u8] = &[
-    0x56, 0x48, 0x83, 0xec, 0x20, 0xe8, 0x16, 0x00, 0x00, 0x00, 0x48, 0x89,
-    0xc1, 0x48, 0x89, 0xc6, 0xe8, 0x2b, 0x00, 0x00, 0x00, 0x48, 0x89, 0xf0,
+    0x56, 0x48, 0x83, 0xec, 0x20, 0xe8, 0x16, 0x00, 0x00, 0x00, 0x48, 0x89, 0xc1, 0x48, 0x89, 0xc6,
+    0xe8, 0x2b, 0x00, 0x00, 0x00, 0x48, 0x89, 0xf0,
 ];
 
 pub(crate) const ALLOC_CMP_PROLOGUE: &[u8] = &[
-    0x56, 0x48, 0x83, 0xec, 0x20, 0xe8, 0x16, 0x00, 0x00, 0x00, 0x48, 0x89,
-    0xc1, 0x48, 0x89, 0xc6, 0xe8, 0xeb, 0xcf, 0xf6, 0xff, 0x48, 0x89, 0xf0,
+    0x56, 0x48, 0x83, 0xec, 0x20, 0xe8, 0x16, 0x00, 0x00, 0x00, 0x48, 0x89, 0xc1, 0x48, 0x89, 0xc6,
+    0xe8, 0xeb, 0xcf, 0xf6, 0xff, 0x48, 0x89, 0xf0,
 ];
 
 static IMAGE_BASE: AtomicUsize = AtomicUsize::new(0);
@@ -118,7 +121,12 @@ pub(crate) fn ring_stats() -> (u64, u64, u64) {
 /// # Safety
 /// `ctx_ring` must be valid for reads/writes at `+0x90` (`u64`) and `+0x98` (`u32`).
 #[inline(always)]
-pub(crate) unsafe fn bump_alloc_fast_inner(ctx_ring: *mut u8, size: u32, align: u32, ring_base: u64) -> *mut u8 {
+pub(crate) unsafe fn bump_alloc_fast_inner(
+    ctx_ring: *mut u8,
+    size: u32,
+    align: u32,
+    ring_base: u64,
+) -> *mut u8 {
     // SAFETY: delegated to caller.
     unsafe {
         let cursor = *(ctx_ring.add(0x90) as *const u64);
@@ -143,7 +151,12 @@ pub(crate) unsafe fn bump_alloc_fast_inner(ctx_ring: *mut u8, size: u32, align: 
 /// # Safety
 /// `ptr` must lie within the ring backed by `records_base` with stride `0x58`.
 #[inline(always)]
-pub(crate) unsafe fn inc_page_users_inner(ptr: *mut u8, ring_base: u64, page_size: u32, records_base: usize) {
+pub(crate) unsafe fn inc_page_users_inner(
+    ptr: *mut u8,
+    ring_base: u64,
+    page_size: u32,
+    records_base: usize,
+) {
     let offset = (ptr as u64).wrapping_sub(ring_base);
     let page_idx = if page_size.is_power_of_two() {
         (offset >> page_size.trailing_zeros()) as u32 as usize
@@ -152,7 +165,8 @@ pub(crate) unsafe fn inc_page_users_inner(ptr: *mut u8, ring_base: u64, page_siz
     };
     // SAFETY: verified against `FUN_144d9f420` (`records + idx * 0x58 + 0x20`).
     unsafe {
-        let counter = (records_base + page_idx * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *mut u32;
+        let counter =
+            (records_base + page_idx * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *mut u32;
         *counter = (*counter).wrapping_add(1);
     }
 }
@@ -160,7 +174,13 @@ pub(crate) unsafe fn inc_page_users_inner(ptr: *mut u8, ring_base: u64, page_siz
 type SlowAllocFn = unsafe extern "win64" fn(*mut u8, u32, u32) -> *mut u8;
 
 #[inline(always)]
-unsafe fn ring_alloc_entry(base_ctx: *mut u8, size: u32, align: u32, ctx_offset: usize, slow_rva: usize) -> *mut u8 {
+unsafe fn ring_alloc_entry(
+    base_ctx: *mut u8,
+    size: u32,
+    align: u32,
+    ctx_offset: usize,
+    slow_rva: usize,
+) -> *mut u8 {
     let base = IMAGE_BASE.load(Relaxed);
     let min_align = MIN_ALIGN.load(Relaxed);
     let eff_align = align.max(min_align);
@@ -190,7 +210,11 @@ unsafe fn ring_alloc_entry(base_ctx: *mut u8, size: u32, align: u32, ctx_offset:
 // Exported Win64 ABI replacements.
 
 /// Replacement for `vic_ConstantRingBumpAllocFast` (`+0x4d9d9a0`).
-unsafe extern "win64" fn recomp_ring_bump_fast(ctx_ring: *mut u8, size: u32, align: u32) -> *mut u8 {
+unsafe extern "win64" fn recomp_ring_bump_fast(
+    ctx_ring: *mut u8,
+    size: u32,
+    align: u32,
+) -> *mut u8 {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: `IMAGE_BASE` is set before detours are installed.
     unsafe {
@@ -213,15 +237,39 @@ unsafe extern "win64" fn recomp_ring_inc_users(ptr: *mut u8) {
 }
 
 /// Replacement for `vic_ConstantRingAllocGraphics` (`+0x4d9f3e0`).
-unsafe extern "win64" fn recomp_ring_alloc_gfx(base_ctx: *mut u8, size: u32, align: u32) -> *mut u8 {
+unsafe extern "win64" fn recomp_ring_alloc_gfx(
+    base_ctx: *mut u8,
+    size: u32,
+    align: u32,
+) -> *mut u8 {
     // SAFETY: verified against `+0x4d9f3e0` -> `+0x4d9f400` -> `+0x4d9f410` -> `+0x4d9f450`.
-    unsafe { ring_alloc_entry(base_ctx, size, align, GFX_RING_CTX_OFFSET, RING_SLOW_GFX_RVA) }
+    unsafe {
+        ring_alloc_entry(
+            base_ctx,
+            size,
+            align,
+            GFX_RING_CTX_OFFSET,
+            RING_SLOW_GFX_RVA,
+        )
+    }
 }
 
 /// Replacement for `vic_ConstantRingAllocCompute` (`+0x4e32420`).
-unsafe extern "win64" fn recomp_ring_alloc_cmp(base_ctx: *mut u8, size: u32, align: u32) -> *mut u8 {
+unsafe extern "win64" fn recomp_ring_alloc_cmp(
+    base_ctx: *mut u8,
+    size: u32,
+    align: u32,
+) -> *mut u8 {
     // SAFETY: verified against `+0x4e32420` -> `+0x4e32440` -> `+0x4e32450` -> `+0x4e32460`.
-    unsafe { ring_alloc_entry(base_ctx, size, align, CMP_RING_CTX_OFFSET, RING_SLOW_CMP_RVA) }
+    unsafe {
+        ring_alloc_entry(
+            base_ctx,
+            size,
+            align,
+            CMP_RING_CTX_OFFSET,
+            RING_SLOW_CMP_RVA,
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -286,9 +334,17 @@ pub(crate) unsafe fn install(
             if target.offset == RING_ALLOC_CMP_RVA {
                 cmp_ok = true;
             }
-            tracing::info!(func = target.name, offset = format_args!("{:#x}", target.offset), "surgical recomp [ring]: replaced");
+            tracing::info!(
+                func = target.name,
+                offset = format_args!("{:#x}", target.offset),
+                "surgical recomp [ring]: replaced"
+            );
         } else {
-            tracing::warn!(func = target.name, ?status, "surgical recomp [ring]: target left untouched");
+            tracing::warn!(
+                func = target.name,
+                ?status,
+                "surgical recomp [ring]: target left untouched"
+            );
         }
     }
 
@@ -301,7 +357,13 @@ mod tests {
 
     /// Exact reference model translating the x86-64 instructions of
     /// `vic_ConstantRingBumpAllocFast` verbatim for differential testing.
-    fn reference_bump(cursor: u64, left: u32, size: u32, align: u32, ring_base: u64) -> (u64, u64, u32) {
+    fn reference_bump(
+        cursor: u64,
+        left: u32,
+        size: u32,
+        align: u32,
+        ring_base: u64,
+    ) -> (u64, u64, u32) {
         let r8 = align.wrapping_sub(1) as u64;
         let rax = (size as u64).wrapping_add(ring_base);
         let rdx = cursor.wrapping_sub(rax);
@@ -336,11 +398,16 @@ mod tests {
             (65536, 4096),
             (200_000, 256), // overflows remaining bytes -> must return null and leave state unchanged
         ] {
-            let (exp_ret, exp_cursor, exp_left) = reference_bump(cursor, left, size, align, ring_base);
-            let got_ret = unsafe { bump_alloc_fast_inner(ctx.as_mut_ptr(), size, align, ring_base) } as u64;
+            let (exp_ret, exp_cursor, exp_left) =
+                reference_bump(cursor, left, size, align, ring_base);
+            let got_ret =
+                unsafe { bump_alloc_fast_inner(ctx.as_mut_ptr(), size, align, ring_base) } as u64;
             let got_cursor = unsafe { *(ctx.as_ptr().add(0x90) as *const u64) };
             let got_left = unsafe { *(ctx.as_ptr().add(0x98) as *const u32) };
-            assert_eq!((got_ret, got_cursor, got_left), (exp_ret, exp_cursor, exp_left));
+            assert_eq!(
+                (got_ret, got_cursor, got_left),
+                (exp_ret, exp_cursor, exp_left)
+            );
             cursor = got_cursor;
             left = got_left;
         }
@@ -356,14 +423,23 @@ mod tests {
         for page in [0usize, 1, 17, 63] {
             let ptr = (ring_base + (page as u64) * 0x40000 + 0x1230) as *mut u8;
             unsafe { inc_page_users_inner(ptr, ring_base, 0x40000, records.as_ptr() as usize) };
-            let count = unsafe { *(records.as_ptr().add(page * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *const u32) };
+            let count = unsafe {
+                *(records
+                    .as_ptr()
+                    .add(page * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF)
+                    as *const u32)
+            };
             assert_eq!(count, 1);
         }
 
         // Non-power-of-two fallback (e.g. 0x30000).
         let ptr = (ring_base + 5 * 0x30000 + 0x40) as *mut u8;
         unsafe { inc_page_users_inner(ptr, ring_base, 0x30000, records.as_ptr() as usize) };
-        let count = unsafe { *(records.as_ptr().add(5 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *const u32) };
+        let count = unsafe {
+            *(records
+                .as_ptr()
+                .add(5 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *const u32)
+        };
         assert_eq!(count, 1);
     }
 
@@ -371,7 +447,9 @@ mod tests {
     #[test]
     fn ring_alloc_entry_fast_path_min_align_and_slow_fallback() {
         use std::sync::atomic::AtomicUsize;
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
 
         static SLOW_CALLS: AtomicUsize = AtomicUsize::new(0);
         static SLOW_ALIGN_SEEN: AtomicU32 = AtomicU32::new(0);
@@ -385,15 +463,27 @@ mod tests {
 
         let img_size = 0x800_0000usize;
         unsafe {
-            let base = VirtualAlloc(std::ptr::null(), img_size, MEM_RESERVE, PAGE_EXECUTE_READWRITE) as usize;
+            let base = VirtualAlloc(
+                std::ptr::null(),
+                img_size,
+                MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as usize;
             assert_ne!(base, 0);
             for rva in [RING_SLOW_GFX_RVA, RING_BASE_GLOBAL_RVA] {
                 let page = (base + rva) & !0xfff;
-                assert!(!VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE).is_null());
+                assert!(
+                    !VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE)
+                        .is_null()
+                );
             }
 
             let stub = super::super::tail_jump_stub(fake_slow_gfx as *const () as usize);
-            std::ptr::copy_nonoverlapping(stub.as_ptr(), (base + RING_SLOW_GFX_RVA) as *mut u8, stub.len());
+            std::ptr::copy_nonoverlapping(
+                stub.as_ptr(),
+                (base + RING_SLOW_GFX_RVA) as *mut u8,
+                stub.len(),
+            );
 
             let ring_base = 0x34e1_0000u64;
             let page_size = 0x40000u32;
@@ -416,7 +506,13 @@ mod tests {
             assert_eq!(p1 as u64, ring_base + 2 * u64::from(page_size) + 256);
             assert_eq!((p1 as u64) % 256, 0);
             assert_eq!(SLOW_CALLS.load(Relaxed), 0);
-            assert_eq!(*(records.as_ptr().add(2 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *const u32), 1);
+            assert_eq!(
+                *(records
+                    .as_ptr()
+                    .add(2 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF)
+                    as *const u32),
+                1
+            );
 
             // Slow path: request 512 bytes when only 256 remain -> calls slow_gfx with align=256,
             // increments page 3 users on returned pointer.
@@ -426,7 +522,13 @@ mod tests {
             assert_eq!(p2 as usize, slow_ptr);
             assert_eq!(SLOW_CALLS.load(Relaxed), 1);
             assert_eq!(SLOW_ALIGN_SEEN.load(Relaxed), 256);
-            assert_eq!(*(records.as_ptr().add(3 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF) as *const u32), 1);
+            assert_eq!(
+                *(records
+                    .as_ptr()
+                    .add(3 * PAGE_RECORD_STRIDE + PAGE_RECORD_USERS_OFF)
+                    as *const u32),
+                1
+            );
 
             IMAGE_BASE.store(prev_base, Release);
             MIN_ALIGN.store(prev_align, Release);

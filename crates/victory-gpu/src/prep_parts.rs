@@ -132,10 +132,22 @@ pub(crate) fn thread_cpu_start() -> u64 {
 
 #[inline(always)]
 fn thread_cpu_now() -> u64 {
-    let mut c = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut e = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut k = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut u = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut c = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut e = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut k = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut u = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
     // SAFETY: plain current-thread CPU time query.
     if unsafe { GetThreadTimes(GetCurrentThread(), &mut c, &mut e, &mut k, &mut u) } == 0 {
         return 0;
@@ -311,7 +323,14 @@ impl Scope {
     /// `SubBindStage`, `SubEmuFlush`, `RecClose`, `RecCloseWait`).
     #[inline(always)]
     pub(crate) fn plain(part: Part) -> Self {
-        Self { part, since: start(), sub_before: 0, rec: false, state_sub: false, flush: false }
+        Self {
+            part,
+            since: start(),
+            sub_before: 0,
+            rec: false,
+            state_sub: false,
+            flush: false,
+        }
     }
 
     /// Disjoint `RecState` sub-part scope: automatically subtracts any nested
@@ -320,15 +339,33 @@ impl Scope {
     #[inline(always)]
     pub(crate) fn state_sub(part: Part) -> Self {
         let since = start();
-        let sub_before = if since != 0 { SUB_MONOTONIC.with(Cell::get) } else { 0 };
-        Self { part, since, sub_before, rec: false, state_sub: true, flush: false }
+        let sub_before = if since != 0 {
+            SUB_MONOTONIC.with(Cell::get)
+        } else {
+            0
+        };
+        Self {
+            part,
+            since,
+            sub_before,
+            rec: false,
+            state_sub: true,
+            flush: false,
+        }
     }
 
     /// Scope that also flushes this thread's local counters on drop (useful
     /// on background worker threads like heap-sync or texture refresh).
     #[inline(always)]
     pub(crate) fn flushed(part: Part) -> Self {
-        Self { part, since: start(), sub_before: 0, rec: false, state_sub: false, flush: true }
+        Self {
+            part,
+            since: start(),
+            sub_before: 0,
+            rec: false,
+            state_sub: false,
+            flush: true,
+        }
     }
 
     /// Outermost-only recording scope (prevents double-counting when e.g.
@@ -336,14 +373,28 @@ impl Scope {
     #[inline(always)]
     pub(crate) fn rec(part: Part) -> Self {
         if !on() {
-            return Self { part, since: 0, sub_before: 0, rec: false, state_sub: false, flush: false };
+            return Self {
+                part,
+                since: 0,
+                sub_before: 0,
+                rec: false,
+                state_sub: false,
+                flush: false,
+            };
         }
         let depth = REC_DEPTH.with(|d| {
             let cur = d.get();
             d.set(cur + 1);
             cur
         });
-        Self { part, since: if depth == 0 { qpc() } else { 0 }, sub_before: 0, rec: true, state_sub: false, flush: false }
+        Self {
+            part,
+            since: if depth == 0 { qpc() } else { 0 },
+            sub_before: 0,
+            rec: true,
+            state_sub: false,
+            flush: false,
+        }
     }
 }
 
@@ -401,10 +452,18 @@ pub(crate) fn line(frames: f64) {
     crate::texture::rstat::line(frames);
     crate::host::aside::line(frames);
     {
-        let c = COPY_SPLIT.each_ref().map(|a| a.swap(0, Relaxed) as f64 * scale);
+        let c = COPY_SPLIT
+            .each_ref()
+            .map(|a| a.swap(0, Relaxed) as f64 * scale);
         tracing::info!(
             "copies parts per frame (VICTORY_PREP_PARTS=1): card steps {:.1}, card record (sender) {:.1}, gather {:.1}, refreshes+plans {:.1}, deferred runs {:.1}, tail (fill, flush, snapshots) {:.1}, card before + placed {:.1}",
-            c[0], c[1], c[2], c[3], c[4], c[5], c[6]
+            c[0],
+            c[1],
+            c[2],
+            c[3],
+            c[4],
+            c[5],
+            c[6]
         );
     }
     let ms = |p: Part| TOTALS[p as usize].swap(0, Relaxed) as f64 * scale;
@@ -437,7 +496,8 @@ pub(crate) fn line(frames: f64) {
     let st_targets = ms(Part::RecTargets);
     let st_barriers = ms(Part::RecBarriers);
     let st_copies = ms(Part::RecCopies);
-    let st_other = (rec_state - (st_reset + st_close_all + st_targets + st_barriers + st_copies)).max(0.0);
+    let st_other =
+        (rec_state - (st_reset + st_close_all + st_targets + st_barriers + st_copies)).max(0.0);
 
     let sub_tables = ms(Part::SubTables);
     let sub_bind_all = ms(Part::SubBindStage);
@@ -486,7 +546,16 @@ pub(crate) fn line(frames: f64) {
     let tbl_cbv = ms(Part::TblCbv);
     let tbl_makeat = ms(Part::TblMakeAt);
     let tbl_flush = ms(Part::TblCopyFlush);
-    let tbl_other = (sub_tables - (tbl_direct + tbl_hash + tbl_alloc + tbl_lhit + tbl_lmiss + tbl_cbv + tbl_makeat + tbl_flush)).max(0.0);
+    let tbl_other = (sub_tables
+        - (tbl_direct
+            + tbl_hash
+            + tbl_alloc
+            + tbl_lhit
+            + tbl_lmiss
+            + tbl_cbv
+            + tbl_makeat
+            + tbl_flush))
+        .max(0.0);
     let c_fhit = TBL_COUNTS[TBL_FRESH_HIT].swap(0, Relaxed) as f64 / frames;
     let c_fmiss = TBL_COUNTS[TBL_FRESH_MISS].swap(0, Relaxed) as f64 / frames;
     let c_slots = TBL_COUNTS[TBL_SLOTS].swap(0, Relaxed) as f64 / frames;
@@ -504,7 +573,8 @@ pub(crate) fn line(frames: f64) {
     let rw_desc = ms(Part::RecWaitDesc);
     let rw_pool = ms(Part::RecWaitPool);
     let rw_alloc = ms(Part::RecWaitAlloc);
-    let rw_known = st_close_wait + rw_pso + rw_shadow + rw_tex + rw_watch + rw_desc + rw_pool + rw_alloc;
+    let rw_known =
+        st_close_wait + rw_pso + rw_shadow + rw_tex + rw_watch + rw_desc + rw_pool + rw_alloc;
     let rw_other = (rec_wait - rw_known).max(0.0);
     tracing::info!(
         "rec waits per frame (VICTORY_PREP_PARTS=1): \

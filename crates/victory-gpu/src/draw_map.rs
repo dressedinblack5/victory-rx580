@@ -101,8 +101,13 @@ fn queries() -> Option<&'static Queries> {
         .get_or_init(|| {
             let made = make_queries();
             match &made {
-                Some(_) => tracing::info!(slots = QUERIES, "VICTORY_DRAW_MAP_PIXELS: occlusion queries ready"),
-                None => tracing::warn!("VICTORY_DRAW_MAP_PIXELS: could not make the occlusion queries"),
+                Some(_) => tracing::info!(
+                    slots = QUERIES,
+                    "VICTORY_DRAW_MAP_PIXELS: occlusion queries ready"
+                ),
+                None => {
+                    tracing::warn!("VICTORY_DRAW_MAP_PIXELS: could not make the occlusion queries")
+                }
             }
             made
         })
@@ -117,14 +122,21 @@ fn make_queries() -> Option<Queries> {
         let mut heap: Option<ID3D12QueryHeap> = None;
         device
             .CreateQueryHeap(
-                &D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_OCCLUSION, Count: QUERIES, NodeMask: 0 },
+                &D3D12_QUERY_HEAP_DESC {
+                    Type: D3D12_QUERY_HEAP_TYPE_OCCLUSION,
+                    Count: QUERIES,
+                    NodeMask: 0,
+                },
                 &mut heap,
             )
             .ok()?;
         let mut readback: Option<ID3D12Resource> = None;
         device
             .CreateCommittedResource(
-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
+                &D3D12_HEAP_PROPERTIES {
+                    Type: D3D12_HEAP_TYPE_READBACK,
+                    ..Default::default()
+                },
                 D3D12_HEAP_FLAG_NONE,
                 &D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -132,7 +144,10 @@ fn make_queries() -> Option<Queries> {
                     Height: 1,
                     DepthOrArraySize: 1,
                     MipLevels: 1,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                     ..Default::default()
                 },
@@ -146,7 +161,11 @@ fn make_queries() -> Option<Queries> {
         readback.Map(0, None, Some(&mut data)).ok()?;
         let mapped = data.cast::<u64>();
         std::slice::from_raw_parts_mut(mapped, QUERIES as usize).fill(UNRESOLVED);
-        Some(Queries { heap: heap?, readback, mapped })
+        Some(Queries {
+            heap: heap?,
+            readback,
+            mapped,
+        })
     }
 }
 
@@ -183,7 +202,14 @@ pub(crate) fn query_end(l: &ID3D12GraphicsCommandList, q: Option<u32>) {
         // buffer stays in COPY_DEST for its whole life.
         unsafe {
             l.EndQuery(&o.heap, D3D12_QUERY_TYPE_OCCLUSION, q);
-            l.ResolveQueryData(&o.heap, D3D12_QUERY_TYPE_OCCLUSION, q, 1, &o.readback, u64::from(q) * 8);
+            l.ResolveQueryData(
+                &o.heap,
+                D3D12_QUERY_TYPE_OCCLUSION,
+                q,
+                1,
+                &o.readback,
+                u64::from(q) * 8,
+            );
         }
         LAST_QUERY.with(|c| c.borrow_mut().push(q));
     }
@@ -196,7 +222,14 @@ pub(crate) fn query_end_only(l: &ID3D12GraphicsCommandList, q: Option<u32>) {
         // SAFETY: as in `query_end`.
         unsafe {
             l.EndQuery(&o.heap, D3D12_QUERY_TYPE_OCCLUSION, q);
-            l.ResolveQueryData(&o.heap, D3D12_QUERY_TYPE_OCCLUSION, q, 1, &o.readback, u64::from(q) * 8);
+            l.ResolveQueryData(
+                &o.heap,
+                D3D12_QUERY_TYPE_OCCLUSION,
+                q,
+                1,
+                &o.readback,
+                u64::from(q) * 8,
+            );
         }
     }
 }
@@ -210,7 +243,9 @@ pub(crate) fn set_last_query(q: Option<u32>) {
 fn pixels_of(q: u32) -> u64 {
     match QUERY_OBJ.get() {
         // SAFETY: inside the mapped buffer; read after the GPU ran the frame.
-        Some(Some(o)) if q < QUERIES => unsafe { std::ptr::read_volatile(o.mapped.add(q as usize)) },
+        Some(Some(o)) if q < QUERIES => unsafe {
+            std::ptr::read_volatile(o.mapped.add(q as usize))
+        },
         _ => UNRESOLVED,
     }
 }
@@ -317,7 +352,11 @@ pub(crate) fn skip_draw() -> bool {
 fn poll_skip_file(frame: u64) {
     static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
     let Some(path) = FILE
-        .get_or_init(|| std::env::var_os("VICTORY_DRAW_SKIP_FILE").filter(|v| !v.is_empty()).map(PathBuf::from))
+        .get_or_init(|| {
+            std::env::var_os("VICTORY_DRAW_SKIP_FILE")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        })
         .as_ref()
     else {
         return;
@@ -333,7 +372,13 @@ fn poll_skip_file(frame: u64) {
     let old = SKIP_PCT.swap(pct, Ordering::Relaxed);
     let skipped = SKIPPED.swap(0, Ordering::Relaxed);
     if old != pct || frame % 300 == 0 {
-        tracing::info!(frame, pct, was = old, skipped_since_last = skipped, "draw skip test");
+        tracing::info!(
+            frame,
+            pct,
+            was = old,
+            skipped_since_last = skipped,
+            "draw skip test"
+        );
     }
 }
 
@@ -349,7 +394,9 @@ pub(crate) fn on_present(frame: u64) {
     }
     if st == DONE {
         let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        if pending.as_ref().is_some_and(|(_, end, _)| frame >= end + QUERY_WAIT)
+        if pending
+            .as_ref()
+            .is_some_and(|(_, end, _)| frame >= end + QUERY_WAIT)
             && let (Some((start, end, cap)), Some(Some(path))) = (pending.take(), OUTPUT_PATH.get())
         {
             write_report(path, start, end, cap);
@@ -365,7 +412,11 @@ pub(crate) fn on_present(frame: u64) {
             RECORD_START_FRAME.store(frame, Ordering::Relaxed);
             BURST_LEFT.store(burst_len(), Ordering::Relaxed);
             STATE.store(RECORDING, Ordering::Release);
-            tracing::info!(frame, trigger = how, "VICTORY_DRAW_MAP recording next complete frame");
+            tracing::info!(
+                frame,
+                trigger = how,
+                "VICTORY_DRAW_MAP recording next complete frame"
+            );
         }
         return;
     }
@@ -593,10 +644,15 @@ fn fmt_short(fmt: DXGI_FORMAT) -> &'static str {
 
 /// Pixel-count bucket upper bounds (exclusive); the last bucket is open.
 const BUCKETS: [u64; 7] = [1, 16, 64, 256, 1024, 4096, 16384];
-const BUCKET_NAMES: [&str; 8] = ["0", "1-15", "16-63", "64-255", "256-1k", "1k-4k", "4k-16k", "16k+"];
+const BUCKET_NAMES: [&str; 8] = [
+    "0", "1-15", "16-63", "64-255", "256-1k", "1k-4k", "4k-16k", "16k+",
+];
 
 fn bucket(px: u64) -> usize {
-    BUCKETS.iter().position(|&b| px < b).unwrap_or(BUCKETS.len())
+    BUCKETS
+        .iter()
+        .position(|&b| px < b)
+        .unwrap_or(BUCKETS.len())
 }
 
 /// Histograms of pixels per draw (all, colour, depth only), and the groups
@@ -632,31 +688,54 @@ fn pixel_report(text: &mut String, rows: &[(GroupKey, GroupStats)]) {
         }
     }
     let _ = writeln!(text);
-    let _ = writeln!(text, "# PIXELS PER DRAW (occlusion query = samples that passed depth/stencil; 0 = fully hidden or off screen)");
-    let _ = writeln!(text, "class      | measured | unresolved | {}", BUCKET_NAMES.map(|n| format!("{n:>7}")).join(" | "));
+    let _ = writeln!(
+        text,
+        "# PIXELS PER DRAW (occlusion query = samples that passed depth/stencil; 0 = fully hidden or off screen)"
+    );
+    let _ = writeln!(
+        text,
+        "class      | measured | unresolved | {}",
+        BUCKET_NAMES.map(|n| format!("{n:>7}")).join(" | ")
+    );
     for (c, name) in ["all", "colour", "depth only"].iter().enumerate() {
         let measured: u64 = hist[c].iter().sum();
         let cells: Vec<String> = hist[c]
             .iter()
             .map(|&n| {
-                let pct = if measured > 0 { n as f64 * 100.0 / measured as f64 } else { 0.0 };
+                let pct = if measured > 0 {
+                    n as f64 * 100.0 / measured as f64
+                } else {
+                    0.0
+                };
                 format!("{n:>4} {pct:>2.0}%")
             })
             .collect();
-        let _ = writeln!(text, "{name:<10} | {measured:>8} | {:>10} | {}", unresolved[c], cells.join(" | "));
+        let _ = writeln!(
+            text,
+            "{name:<10} | {measured:>8} | {:>10} | {}",
+            unresolved[c],
+            cells.join(" | ")
+        );
     }
     let tiny: u64 = hist[0][..3].iter().sum();
     let measured: u64 = hist[0].iter().sum();
     let _ = writeln!(
         text,
         "# draws under 64 px: {tiny} of {measured} ({:.1}%), of them fully hidden/off screen (0 px): {}",
-        if measured > 0 { tiny as f64 * 100.0 / measured as f64 } else { 0.0 },
+        if measured > 0 {
+            tiny as f64 * 100.0 / measured as f64
+        } else {
+            0.0
+        },
         hist[0][0]
     );
     per_group.sort_by(|a, b| b.2.cmp(&a.2));
     let _ = writeln!(text);
     let _ = writeln!(text, "# groups with the most draws under 64 px");
-    let _ = writeln!(text, "under64 | measured | median_px | kind           | donly | viewport   | rt_set | pso");
+    let _ = writeln!(
+        text,
+        "under64 | measured | median_px | kind           | donly | viewport   | rt_set | pso"
+    );
     for &(i, n, under, median) in per_group.iter().take(30) {
         let (k, _) = &rows[i];
         let _ = writeln!(
@@ -682,7 +761,10 @@ fn write_report(path: &PathBuf, start_frame: u64, end_frame: u64, cap: Capture) 
     let unique = rows.len();
     // `VICTORY_DRAW_MAP_ROWS=<n>` (default: every group; was 40): 12-08, two
     // captures (tree there / tree gone) are compared group by group.
-    let shown = std::env::var("VICTORY_DRAW_MAP_ROWS").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(usize::MAX);
+    let shown = std::env::var("VICTORY_DRAW_MAP_ROWS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(usize::MAX);
     let mut text = String::with_capacity(8192);
     let _ = writeln!(
         text,

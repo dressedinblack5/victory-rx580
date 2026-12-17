@@ -15,16 +15,14 @@
 //! share, [`console`] which console model the title sees. Planned:
 //! `present` (swap chain).
 
+#[cfg(all(windows, feature = "diagnostics"))]
+mod ab;
 #[cfg(windows)]
 mod allocwatch;
 #[cfg(windows)]
 mod ambient;
-#[cfg(windows)]
-mod lightprobe;
-#[cfg(windows)]
-mod texlate;
-#[cfg(windows)]
-mod texstore;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod book;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod capture;
 #[cfg(windows)]
@@ -32,11 +30,8 @@ mod compose;
 pub mod console;
 #[cfg(windows)]
 mod copy_census;
-pub mod ram_census;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
-#[cfg(all(windows, feature = "diagnostics"))]
-mod faultbook;
 #[cfg(windows)]
 mod cores;
 pub mod descriptor;
@@ -48,12 +43,13 @@ mod draw_map;
 pub mod dxgi;
 #[cfg(windows)]
 pub mod external;
-pub mod fence;
-pub mod frame;
 #[cfg(all(windows, feature = "diagnostics"))]
-mod book;
+mod faultbook;
+pub mod fence;
+mod fetchmem;
+pub mod frame;
 #[cfg(windows)]
-mod ledger;
+mod hang_guard;
 #[cfg(windows)]
 mod host;
 #[cfg(windows)]
@@ -61,9 +57,26 @@ mod igpu_fg;
 #[cfg(windows)]
 mod indirect;
 #[cfg(windows)]
+mod inplace;
+#[cfg(windows)]
+mod land;
+#[cfg(windows)]
+mod ledger;
+#[cfg(windows)]
+mod lightprobe;
+pub mod list;
+#[cfg(windows)]
 mod masked;
 #[cfg(windows)]
-mod inplace;
+mod memory;
+pub mod object;
+#[cfg(windows)]
+mod picked;
+pub mod pipeline;
+#[cfg(windows)]
+mod pool;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod popwatch;
 #[cfg(windows)]
 mod port;
 #[cfg(windows)]
@@ -73,29 +86,18 @@ pub mod port_descriptors;
 #[cfg(windows)]
 mod port_journal;
 #[cfg(windows)]
-mod land;
-pub mod list;
-pub mod object;
-pub mod pipeline;
-#[cfg(windows)]
-mod picked;
-#[cfg(windows)]
-mod pool;
-#[cfg(windows)]
 mod prep_parts;
-#[cfg(windows)]
-mod thread_cpu;
-#[cfg(all(windows, feature = "diagnostics"))]
-mod popwatch;
 #[cfg(windows)]
 mod primitive;
 pub mod query;
 pub mod queue;
+pub mod ram_census;
+#[cfg(windows)]
+pub mod recomp_mem;
 #[cfg(all(windows, feature = "diagnostics"))]
 pub mod replay;
 #[cfg(windows)]
 mod residency;
-mod fetchmem;
 pub mod resource;
 pub mod root;
 #[cfg(windows)]
@@ -107,36 +109,34 @@ pub mod shader_cache;
 #[cfg(windows)]
 mod shader_replace;
 #[cfg(windows)]
-mod memory;
-#[cfg(windows)]
 mod shadow;
+pub mod signature;
 #[cfg(windows)]
 mod skip_clear;
-#[cfg(windows)]
-mod tiles;
-pub mod signature;
 mod switch;
-#[cfg(all(windows, feature = "diagnostics"))]
-mod ab;
 #[cfg(windows)]
 mod tdr;
 #[cfg(windows)]
-mod hang_guard;
+mod texback;
 #[cfg(windows)]
-pub mod title_tune;
+mod texlate;
+#[cfg(windows)]
+mod texstore;
 #[cfg(windows)]
 mod texture;
+#[cfg(windows)]
+mod thread_cpu;
+#[cfg(windows)]
+mod tiles;
 pub mod timeline;
+#[cfg(windows)]
+pub mod title_tune;
 #[cfg(windows)]
 pub mod titlewrite;
 #[cfg(windows)]
 mod upload;
 #[cfg(windows)]
 mod watch;
-#[cfg(windows)]
-pub mod recomp_mem;
-#[cfg(windows)]
-mod texback;
 #[cfg(windows)]
 mod wc;
 #[cfg(windows)]
@@ -180,14 +180,18 @@ pub fn title_crashed() {
 #[cfg(windows)]
 pub use cores::title_affinity;
 #[cfg(windows)]
-pub use cores::{stream_priority, title_highest_now, title_highest_thread, title_low_now, title_low_thread};
+pub use cores::{
+    stream_priority, title_highest_now, title_highest_thread, title_low_now, title_low_thread,
+};
 #[cfg(windows)]
-pub use inplace::{title_memory_freeing, title_memory_section, title_memory_section_gone, title_memory_view};
+pub use inplace::{
+    title_memory_freeing, title_memory_section, title_memory_section_gone, title_memory_view,
+};
 #[cfg(windows)]
 pub use watch::{
-    kernel_writing, title_memory_allocated, title_memory_freed, title_memory_reading, title_memory_remapped,
-    title_memory_remapping, title_memory_splitting, title_memory_unmapping, title_memory_written,
-    writing as kernel_will_write,
+    kernel_writing, title_memory_allocated, title_memory_freed, title_memory_reading,
+    title_memory_remapped, title_memory_remapping, title_memory_splitting, title_memory_unmapping,
+    title_memory_written, writing as kernel_will_write,
 };
 
 /// Sound given while the title runs (0: as `VICTORY_AUDIO` says, 1: off, 2:
@@ -196,7 +200,9 @@ static LIVE_AUDIO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::ne
 
 /// The line `@audio=<0|1>` of `text`.
 pub(crate) fn read_live_audio(text: &str) {
-    let given = text.lines().find_map(|l| l.trim().strip_prefix("@audio=")?.trim().parse::<u8>().ok());
+    let given = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("@audio=")?.trim().parse::<u8>().ok());
     let v = match given {
         Some(0) => 1,
         Some(1) => 2,
@@ -216,7 +222,8 @@ pub fn denormals_on() -> bool {
         return on;
     }
     static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let env_on = *ENV.get_or_init(|| std::env::var("VICTORY_DENORMALS").map_or(true, |v| v.trim() != "0"));
+    let env_on =
+        *ENV.get_or_init(|| std::env::var("VICTORY_DENORMALS").map_or(true, |v| v.trim() != "0"));
     switch::live_or(switch::LiveFlag::Denormals, env_on)
 }
 

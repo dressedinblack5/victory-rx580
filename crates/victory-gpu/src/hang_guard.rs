@@ -48,7 +48,11 @@ fn file() -> Option<PathBuf> {
         return Some(PathBuf::from(skip).with_file_name("hang_guard.txt"));
     }
     let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join("victory-rx580").join("hang_guard.txt"))
+    Some(
+        PathBuf::from(local)
+            .join("victory-rx580")
+            .join("hang_guard.txt"),
+    )
 }
 
 /// The title's first binds, newest last: when, the stage, the shader hash.
@@ -136,9 +140,15 @@ pub(crate) fn device_removed(device: &ID3D12Device) {
     let mut unknown = 0;
     if let Ok(lists) = LISTS.try_lock() {
         for list in &stuck {
-            match lists.as_ref().and_then(|l| l.get(list)).and_then(Weak::upgrade) {
+            match lists
+                .as_ref()
+                .and_then(|l| l.get(list))
+                .and_then(Weak::upgrade)
+            {
                 Some(bound) => match bound.try_lock() {
-                    Ok(names) => in_stuck.extend(names.iter().flat_map(|n| hashes(n).collect::<Vec<_>>())),
+                    Ok(names) => {
+                        in_stuck.extend(names.iter().flat_map(|n| hashes(n).collect::<Vec<_>>()))
+                    }
                     Err(_) => unknown += 1,
                 },
                 None => unknown += 1,
@@ -201,13 +211,21 @@ pub(crate) fn banned() -> HashMap<String, u32> {
         out.insert(String::from("ea3c4866d511f59b"), 0);
     }
     let Some(path) = file() else { return out };
-    let Ok(text) = std::fs::read_to_string(&path) else { return out };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return out;
+    };
     let mut named: HashMap<String, (String, u32)> = HashMap::new();
     for line in text.lines().map(str::trim) {
-        let Some(rest) = line.strip_prefix("hang ") else { continue };
+        let Some(rest) = line.strip_prefix("hang ") else {
+            continue;
+        };
         for word in rest.split_whitespace().skip(1) {
-            let Some((stage, hash)) = word.split_once(':') else { continue };
-            let e = named.entry(hash.to_ascii_lowercase()).or_insert_with(|| (stage.to_owned(), 0));
+            let Some((stage, hash)) = word.split_once(':') else {
+                continue;
+            };
+            let e = named
+                .entry(hash.to_ascii_lowercase())
+                .or_insert_with(|| (stage.to_owned(), 0));
             e.1 += 1;
         }
     }

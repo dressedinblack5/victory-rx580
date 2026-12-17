@@ -46,7 +46,10 @@ static RETRY_UPLOAD_AT: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn allocation_error(error: &windows::core::Error) {
     if error.code() == windows::Win32::Foundation::E_OUTOFMEMORY {
-        RETRY_UPLOAD_AT.fetch_max(crate::host::coarse_ms().saturating_add(500), Ordering::Relaxed);
+        RETRY_UPLOAD_AT.fetch_max(
+            crate::host::coarse_ms().saturating_add(500),
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -70,7 +73,12 @@ fn sample_commit(now: u64) -> u64 {
     let next = NEXT_COMMIT_SAMPLE.load(Ordering::Relaxed);
     if now >= next
         && NEXT_COMMIT_SAMPLE
-            .compare_exchange(next, now.saturating_add(32), Ordering::Relaxed, Ordering::Relaxed)
+            .compare_exchange(
+                next,
+                now.saturating_add(32),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
             .is_ok()
         && let Some(status) = memory_status()
     {
@@ -91,7 +99,10 @@ fn physical_reserve() -> u64 {
             .and_then(|v| v.trim().parse::<u64>().ok())
             .map_or(0, |mb| mb.saturating_mul(MIB));
         if bytes > 0 {
-            tracing::info!(mb = bytes / MIB, "texture staging physical RAM reserve active (VICTORY_STAGING_RAM_RESERVE_MB)");
+            tracing::info!(
+                mb = bytes / MIB,
+                "texture staging physical RAM reserve active (VICTORY_STAGING_RAM_RESERVE_MB)"
+            );
         }
         bytes
     })
@@ -223,7 +234,9 @@ pub(crate) fn refresh() {
         return;
     }
     refresh_shared();
-    let Some(status) = memory_status() else { return };
+    let Some(status) = memory_status() else {
+        return;
+    };
     let (physical, commit) = (status.ullAvailPhys, status.ullAvailPageFile);
     HEADROOM.store(physical.min(commit), Ordering::Relaxed);
     let was = pressured();
@@ -239,11 +252,16 @@ pub(crate) fn refresh() {
                 buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
                 texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
                 spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,
-                game_filled_gpu_texture_mib = crate::resource::KINDS[1].load(Ordering::Relaxed) >> 20,
+                game_filled_gpu_texture_mib =
+                    crate::resource::KINDS[1].load(Ordering::Relaxed) >> 20,
                 "host memory pressure: limiting texture prefetch and idle upload storage"
             );
         } else {
-            tracing::info!(physical_free_mib = physical >> 20, available_commit_mib = commit >> 20, "host memory pressure cleared");
+            tracing::info!(
+                physical_free_mib = physical >> 20,
+                available_commit_mib = commit >> 20,
+                "host memory pressure cleared"
+            );
         }
     }
 }
@@ -290,7 +308,8 @@ fn refresh_shared() {
     if !*ON.get_or_init(|| std::env::var_os("VICTORY_SHARED_PRESSURE").is_none_or(|v| v != "0")) {
         return;
     }
-    let Some([_, [budget, usage, ..]]) = crate::host::host().and_then(|h| h.video_memory_groups()) else {
+    let Some([_, [budget, usage, ..]]) = crate::host::host().and_then(|h| h.video_memory_groups())
+    else {
         return;
     };
     let was = SHARED_PRESSURED.load(Ordering::Relaxed);
@@ -308,7 +327,11 @@ fn refresh_shared() {
                 "the card's share of the PC's memory is nearly used: limiting texture prefetch and idle upload storage (VICTORY_SHARED_PRESSURE=0: off)"
             );
         } else {
-            tracing::info!(shared_used_mib = usage >> 20, shared_budget_mib = budget >> 20, "shared memory pressure cleared");
+            tracing::info!(
+                shared_used_mib = usage >> 20,
+                shared_budget_mib = budget >> 20,
+                "shared memory pressure cleared"
+            );
         }
     }
 }
@@ -327,7 +350,13 @@ pub(crate) fn critical_commit() -> bool {
 
 /// A soft per-frame admission limit. A single texture can cross it. The
 /// queue retains unserved slots so they can be retried on later frames.
-pub(crate) fn prefetch_limit(bytes: u64, pressure: bool, critical: bool, limited: bool, staging: u64) -> u64 {
+pub(crate) fn prefetch_limit(
+    bytes: u64,
+    pressure: bool,
+    critical: bool,
+    limited: bool,
+    staging: u64,
+) -> u64 {
     if critical {
         bytes.min(16 << 20)
     } else if pressure || (limited && staging >= GIB) {
@@ -344,11 +373,26 @@ mod tests {
     #[test]
     fn shared_memory_pressure_has_a_gap_and_a_critical_level() {
         let budget = 12 * GIB;
-        assert_eq!(shared_levels(false, budget / 100 * 80, budget), (false, false));
-        assert_eq!(shared_levels(false, budget / 100 * 86, budget), (true, false));
-        assert_eq!(shared_levels(true, budget / 100 * 80, budget), (true, false));
-        assert_eq!(shared_levels(true, budget / 100 * 70, budget), (false, false));
-        assert_eq!(shared_levels(false, budget / 100 * 96, budget), (true, true));
+        assert_eq!(
+            shared_levels(false, budget / 100 * 80, budget),
+            (false, false)
+        );
+        assert_eq!(
+            shared_levels(false, budget / 100 * 86, budget),
+            (true, false)
+        );
+        assert_eq!(
+            shared_levels(true, budget / 100 * 80, budget),
+            (true, false)
+        );
+        assert_eq!(
+            shared_levels(true, budget / 100 * 70, budget),
+            (false, false)
+        );
+        assert_eq!(
+            shared_levels(false, budget / 100 * 96, budget),
+            (true, true)
+        );
         assert_eq!(shared_levels(false, 5, 0), (false, false));
     }
 
@@ -385,8 +429,14 @@ mod tests {
     #[test]
     fn prefetch_respects_existing_budgets_and_resumes_after_recovery() {
         assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB), 64 << 20);
-        assert_eq!(prefetch_limit(512 << 20, false, false, true, GIB - 1), 512 << 20);
-        assert_eq!(prefetch_limit(512 << 20, false, false, false, 2 * GIB), 512 << 20);
+        assert_eq!(
+            prefetch_limit(512 << 20, false, false, true, GIB - 1),
+            512 << 20
+        );
+        assert_eq!(
+            prefetch_limit(512 << 20, false, false, false, 2 * GIB),
+            512 << 20
+        );
         assert_eq!(prefetch_limit(0, true, true, false, 0), 0);
         assert_eq!(prefetch_limit(8 << 20, true, true, false, 0), 8 << 20);
         assert_eq!(prefetch_limit(512 << 20, true, false, false, 0), 64 << 20);

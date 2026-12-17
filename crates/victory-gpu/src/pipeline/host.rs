@@ -230,9 +230,8 @@ impl GraphicsState {
                 15 => {
                     self.targets = data.cast::<D3D12_RT_FORMAT_ARRAY>().read_unaligned();
                     for f in &mut self.targets.RTFormats {
-                        f.0 = crate::resource::target_format(crate::resource::pc_format(
-                            f.0 as u32,
-                        )) as i32;
+                        f.0 = crate::resource::target_format(crate::resource::pc_format(f.0 as u32))
+                            as i32;
                     }
                 }
                 16 => {
@@ -255,7 +254,12 @@ impl GraphicsState {
             .map(|(e, name)| {
                 format!(
                     "{name:?} {} {} {} {} {} {}",
-                    e.SemanticIndex, e.Format.0, e.InputSlot, e.AlignedByteOffset, e.InputSlotClass.0, e.InstanceDataStepRate
+                    e.SemanticIndex,
+                    e.Format.0,
+                    e.InputSlot,
+                    e.AlignedByteOffset,
+                    e.InputSlotClass.0,
+                    e.InstanceDataStepRate
                 )
             })
             .collect();
@@ -403,14 +407,20 @@ impl EmulatedMeshPipeline {
     /// [`Self::indexed`] its `max_primitives` index triples after all groups'.
     pub(crate) fn group_bytes(&self) -> u64 {
         u64::from(self.group_stride_bytes)
-            + if self.indexed { 12 * u64::from(self.max_primitives) } else { 0 }
+            + if self.indexed {
+                12 * u64::from(self.max_primitives)
+            } else {
+                0
+            }
     }
 
     /// The groups a slot of `slot_bytes` holds (at most 65,535; 0: none).
     pub(crate) fn capacity(&self, slot_bytes: u64) -> u32 {
         match self.group_bytes() {
             0 => 0,
-            g => u32::try_from(slot_bytes / g).unwrap_or(u32::MAX).min(65_535),
+            g => u32::try_from(slot_bytes / g)
+                .unwrap_or(u32::MAX)
+                .min(65_535),
         }
     }
 
@@ -426,11 +436,13 @@ impl EmulatedMeshPipeline {
         }
         let at = u64::from(capacity) * u64::from(self.group_stride_bytes);
         let bytes = u64::from(capacity) * 12 * u64::from(self.max_primitives);
-        Some(windows::Win32::Graphics::Direct3D12::D3D12_INDEX_BUFFER_VIEW {
-            BufferLocation: gpu + at,
-            SizeInBytes: u32::try_from(bytes).ok()?,
-            Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT,
-        })
+        Some(
+            windows::Win32::Graphics::Direct3D12::D3D12_INDEX_BUFFER_VIEW {
+                BufferLocation: gpu + at,
+                SizeInBytes: u32::try_from(bytes).ok()?,
+                Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT,
+            },
+        )
     }
 }
 
@@ -652,7 +664,10 @@ fn format_state(g: &GraphicsState, depth_bounds: bool) -> String {
 /// (live `@lut_sampler_fix=0|1`, startup default `VICTORY_LUT_SAMPLER_FIX=1`, default OFF).
 /// CREDITS: DanShag/deVIant commit 52d90c3 (GPL-3).
 fn lut_sampler_fix_on() -> bool {
-    crate::live_off!(crate::switch::LiveFlag::LutSamplerFix, "VICTORY_LUT_SAMPLER_FIX")
+    crate::live_off!(
+        crate::switch::LiveFlag::LutSamplerFix,
+        "VICTORY_LUT_SAMPLER_FIX"
+    )
 }
 
 fn host_static_sampler_filter(filter: u32, upgrade_point_mip_bilinear: bool) -> u32 {
@@ -695,9 +710,21 @@ fn add_stage_bindings(
         });
     }
     for (slots, kind, out) in [
-        (&t.root_cbvs, D3D12_ROOT_PARAMETER_TYPE_CBV, &mut stage.root_cbvs),
-        (&t.root_srvs, D3D12_ROOT_PARAMETER_TYPE_SRV, &mut stage.root_srvs),
-        (&t.root_uavs, D3D12_ROOT_PARAMETER_TYPE_UAV, &mut stage.root_uavs),
+        (
+            &t.root_cbvs,
+            D3D12_ROOT_PARAMETER_TYPE_CBV,
+            &mut stage.root_cbvs,
+        ),
+        (
+            &t.root_srvs,
+            D3D12_ROOT_PARAMETER_TYPE_SRV,
+            &mut stage.root_srvs,
+        ),
+        (
+            &t.root_uavs,
+            D3D12_ROOT_PARAMETER_TYPE_UAV,
+            &mut stage.root_uavs,
+        ),
     ] {
         for &slot in slots {
             let uav = kind == D3D12_ROOT_PARAMETER_TYPE_UAV;
@@ -821,7 +848,10 @@ impl HostPipeline {
             .and_then(|t| t.host.mesh_emulation.clone());
         let host = host()?;
         if mesh.is_some() && !host.mesh_shaders() && emu.is_none() {
-            return refuse("the host GPU has no mesh shaders (or no shader model 6.6)", shaders);
+            return refuse(
+                "the host GPU has no mesh shaders (or no shader model 6.6)",
+                shaders,
+            );
         }
 
         let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS19::default();
@@ -839,7 +869,11 @@ impl HostPipeline {
         // Static samplers in the cache's order (`VICTORY_SAMPLER_ORDER`, cool_fox f867ce7).
         for (s, _) in &stages {
             if let Some(t) = s.translated() {
-                super::samplers::know(&host.device, &t.host.static_samplers, aniso_point_mip_supported);
+                super::samplers::know(
+                    &host.device,
+                    &t.host.static_samplers,
+                    aniso_point_mip_supported,
+                );
             }
         }
 
@@ -904,14 +938,18 @@ impl HostPipeline {
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             });
-            let (cs_root, cs_root_blob) =
-                match root_signature(&host.device, &cs_params, &cs_samplers, true) {
-                    Ok(root) => root,
-                    Err(e) => {
-                        tracing::warn!(error = %e, ?shaders, "host emulated-mesh compute root refused");
-                        return None;
-                    }
-                };
+            let (cs_root, cs_root_blob) = match root_signature(
+                &host.device,
+                &cs_params,
+                &cs_samplers,
+                true,
+            ) {
+                Ok(root) => root,
+                Err(e) => {
+                    tracing::warn!(error = %e, ?shaders, "host emulated-mesh compute root refused");
+                    return None;
+                }
+            };
             let cs_code = D3D12_SHADER_BYTECODE {
                 pShaderBytecode: ms.translated()?.host.dxil.as_ptr().cast(),
                 BytecodeLength: ms.translated()?.host.dxil.len(),
@@ -998,14 +1036,18 @@ impl HostPipeline {
             } else {
                 D3D12_SHADER_BYTECODE::default()
             };
-            let (root, root_blob) =
-                match root_signature(&host.device, &gfx_params, &gfx_samplers, false) {
-                    Ok(root) => root,
-                    Err(e) => {
-                        tracing::warn!(error = %e, ?shaders, "host emulated-mesh graphics root refused");
-                        return None;
-                    }
-                };
+            let (root, root_blob) = match root_signature(
+                &host.device,
+                &gfx_params,
+                &gfx_samplers,
+                false,
+            ) {
+                Ok(root) => root,
+                Err(e) => {
+                    tracing::warn!(error = %e, ?shaders, "host emulated-mesh graphics root refused");
+                    return None;
+                }
+            };
             let vs_bytes: &[u8] = custom_vs_dxil.as_deref().unwrap_or(&emu.vs_dxil);
             let vs_code = D3D12_SHADER_BYTECODE {
                 pShaderBytecode: vs_bytes.as_ptr().cast(),
@@ -1036,7 +1078,13 @@ impl HostPipeline {
                 &lib_state,
             );
             let made_gfx = if depth_bounds {
-                graphics_depth_bounds_pipeline(&host.device, &root, &gfx_desc, g.depth1(), &gfx_name)
+                graphics_depth_bounds_pipeline(
+                    &host.device,
+                    &root,
+                    &gfx_desc,
+                    g.depth1(),
+                    &gfx_name,
+                )
             } else {
                 super::library::pipeline(
                     &gfx_name,
@@ -1066,7 +1114,12 @@ impl HostPipeline {
                     return None;
                 }
             };
-            tracing::info!(?shaders, indexed = emu.indexed, vs_mesh = emu.vs_mesh, "host emulated mesh pipeline");
+            tracing::info!(
+                ?shaders,
+                indexed = emu.indexed,
+                vs_mesh = emu.vs_mesh,
+                "host emulated mesh pipeline"
+            );
             {
                 // How many emulated mesh pipelines draw indexed (`VICTORY_EMU_INDEXED`)
                 // and how many keep the corner path (per-primitive outputs).
@@ -1199,13 +1252,14 @@ impl HostPipeline {
                 &mut samplers,
             )?);
         }
-        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some()) {
-            Ok(root) => root,
-            Err(e) => {
-                tracing::warn!(error = %e, ?shaders, "host root signature refused");
-                return None;
-            }
-        };
+        let (root, root_blob) =
+            match root_signature(&host.device, &params, &samplers, compute.is_some()) {
+                Ok(root) => root,
+                Err(e) => {
+                    tracing::warn!(error = %e, ?shaders, "host root signature refused");
+                    return None;
+                }
+            };
         let code = |i: usize| {
             stages.get(i).and_then(|(s, _)| s.translated()).map_or(
                 D3D12_SHADER_BYTECODE::default(),
@@ -1354,12 +1408,12 @@ impl HostPipeline {
             };
             tracing::info!(?shaders, "host mesh pipeline");
             crate::host::name(&pso, || format!("{shaders:?}"));
-            let rep_ms = stages
-                .first()
-                .and_then(|(s, _)| crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host));
-            let rep_ps = stages
-                .get(1)
-                .and_then(|(s, _)| crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host));
+            let rep_ms = stages.first().and_then(|(s, _)| {
+                crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host)
+            });
+            let rep_ps = stages.get(1).and_then(|(s, _)| {
+                crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host)
+            });
             let replaced_pso = if rep_ms.is_some() || rep_ps.is_some() {
                 let ms_bc = rep_ms.map_or_else(
                     || code(0),
@@ -1440,12 +1494,14 @@ impl HostPipeline {
             pRootSignature: unsafe { std::mem::transmute_copy(&root) },
             VS: code(0),
             PS: code(1),
-            GS: rect_gs.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
-                D3D12_SHADER_BYTECODE {
-                    pShaderBytecode: gs.as_ptr().cast(),
-                    BytecodeLength: gs.len(),
-                }
-            }),
+            GS: rect_gs
+                .as_ref()
+                .map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
+                    D3D12_SHADER_BYTECODE {
+                        pShaderBytecode: gs.as_ptr().cast(),
+                        BytecodeLength: gs.len(),
+                    }
+                }),
             BlendState: blend,
             SampleMask: g.sample_mask,
             RasterizerState: rasterizer,
@@ -1498,7 +1554,10 @@ impl HostPipeline {
         let mut made = make(&desc, &name(rect_gs.as_ref()));
         if made.is_err() && rect_gs.is_some() {
             // The host refused the geometry stage: once more without it.
-            tracing::warn!(?shaders, "host pipeline refused with the rectangle geometry stage");
+            tracing::warn!(
+                ?shaders,
+                "host pipeline refused with the rectangle geometry stage"
+            );
             host.log_messages();
             desc.GS = D3D12_SHADER_BYTECODE::default();
             rect_gs = None;
@@ -1514,12 +1573,12 @@ impl HostPipeline {
         };
         tracing::info!(?shaders, "host pipeline");
         crate::host::name(&pso, || format!("{shaders:?}"));
-        let rep_vs = stages
-            .first()
-            .and_then(|(s, _)| crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host));
-        let rep_ps = stages
-            .get(1)
-            .and_then(|(s, _)| crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host));
+        let rep_vs = stages.first().and_then(|(s, _)| {
+            crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host)
+        });
+        let rep_ps = stages.get(1).and_then(|(s, _)| {
+            crate::shader_replace::lookup(&s.hash, s.stage, &s.translated()?.host)
+        });
         let replaced_pso = if rep_vs.is_some() || rep_ps.is_some() {
             let mut rep_desc = desc;
             if let Some(b) = rep_vs {
@@ -1538,7 +1597,11 @@ impl HostPipeline {
                 Some(gs) => super::library::name(
                     "graphics rectangles",
                     &root_blob,
-                    &[&code_bytes(&rep_desc.VS), &code_bytes(&rep_desc.PS), &gs[..]],
+                    &[
+                        &code_bytes(&rep_desc.VS),
+                        &code_bytes(&rep_desc.PS),
+                        &gs[..],
+                    ],
                     &state,
                 ),
                 None => super::library::name(
@@ -1651,19 +1714,46 @@ fn graphics_depth_bounds_pipeline(
         NumRenderTargets: d.NumRenderTargets,
     };
     let base = Stream {
-        root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
+        root: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
+            root.as_raw(),
+        ),
         vs: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, d.VS),
         ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, d.PS),
         blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, d.BlendState),
-        mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, d.SampleMask),
-        raster: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, d.RasterizerState),
+        mask: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
+            d.SampleMask,
+        ),
+        raster: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER,
+            d.RasterizerState,
+        ),
         depth: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1, depth),
-        input: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, d.InputLayout),
-        strip_cut: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE, d.IBStripCutValue),
-        topology: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, d.PrimitiveTopologyType),
-        targets: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, targets),
-        dsv: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, d.DSVFormat),
-        samples: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, d.SampleDesc),
+        input: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT,
+            d.InputLayout,
+        ),
+        strip_cut: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE,
+            d.IBStripCutValue,
+        ),
+        topology: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY,
+            d.PrimitiveTopologyType,
+        ),
+        targets: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS,
+            targets,
+        ),
+        dsv: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT,
+            d.DSVFormat,
+        ),
+        samples: Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC,
+            d.SampleDesc,
+        ),
     };
     if d.GS.pShaderBytecode.is_null() {
         let mut stream = base;
@@ -1716,15 +1806,27 @@ fn mesh_pipeline(
     }
     let build = |depth: Sub<_>| {
         let mut stream = Stream {
-            root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
+            root: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
+                root.as_raw(),
+            ),
             ms: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, ms),
             ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
             blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, blend),
-            mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, g.sample_mask),
+            mask: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
+                g.sample_mask,
+            ),
             raster: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, rasterizer),
             depth,
-            targets: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, g.targets),
-            dsv: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, g.depth_format),
+            targets: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS,
+                g.targets,
+            ),
+            dsv: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT,
+                g.depth_format,
+            ),
             samples: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, g.samples),
             topology: Sub(
                 D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY,
@@ -1735,15 +1837,30 @@ fn mesh_pipeline(
     };
     if depth_bounds {
         let mut stream = Stream {
-            root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
+            root: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
+                root.as_raw(),
+            ),
             ms: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, ms),
             ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
             blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, blend),
-            mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, g.sample_mask),
+            mask: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
+                g.sample_mask,
+            ),
             raster: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, rasterizer),
-            depth: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1, g.depth1()),
-            targets: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, g.targets),
-            dsv: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, g.depth_format),
+            depth: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1,
+                g.depth1(),
+            ),
+            targets: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS,
+                g.targets,
+            ),
+            dsv: Sub(
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT,
+                g.depth_format,
+            ),
             samples: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, g.samples),
             topology: Sub(
                 D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY,
@@ -1752,7 +1869,10 @@ fn mesh_pipeline(
         };
         stream_pipeline(device, &mut stream, name)
     } else {
-        build(Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL, g.depth))
+        build(Sub(
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL,
+            g.depth,
+        ))
     }
 }
 
@@ -1762,7 +1882,8 @@ fn code_bytes(code: &D3D12_SHADER_BYTECODE) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: a translation's own bytes, alive while its shader is.
-    unsafe { std::slice::from_raw_parts(code.pShaderBytecode.cast::<u8>(), code.BytecodeLength) }.to_vec()
+    unsafe { std::slice::from_raw_parts(code.pShaderBytecode.cast::<u8>(), code.BytecodeLength) }
+        .to_vec()
 }
 
 fn summarize_sig(part: &[u8]) -> String {
@@ -1793,8 +1914,14 @@ fn summarize_sig(part: &[u8]) -> String {
             .and_then(|s| s.split(|&b| b == 0).next())
             .and_then(|s| std::str::from_utf8(s).ok())
             .unwrap_or("?");
-        let row_s = if row == u32::MAX { "-1".into() } else { row.to_string() };
-        items.push(format!("{name}#{idx}:r{row_s}:m{mask:#x}:rw{rw:#x}:sv{sv}:c{comp}"));
+        let row_s = if row == u32::MAX {
+            "-1".into()
+        } else {
+            row.to_string()
+        };
+        items.push(format!(
+            "{name}#{idx}:r{row_s}:m{mask:#x}:rw{rw:#x}:sv{sv}:c{comp}"
+        ));
     }
     items.join(",")
 }
@@ -1808,43 +1935,90 @@ fn summarize_psv(mut data: &[u8], outputs: bool) -> String {
     fn take_u32(d: &mut &[u8]) -> Option<usize> {
         Some(u32::from_le_bytes(take(d, 4)?.try_into().ok()?) as usize)
     }
-    let Some(info_size) = take_u32(&mut data) else { return "bad-psv".into() };
-    let Some(info) = take(&mut data, info_size) else { return "bad-info".into() };
+    let Some(info_size) = take_u32(&mut data) else {
+        return "bad-psv".into();
+    };
+    let Some(info) = take(&mut data, info_size) else {
+        return "bad-info".into();
+    };
     if info.len() < 36 {
         return format!("psv-v0(len={})", info.len());
     }
     let stage = info[24];
     let in_cnt = usize::from(info[28]);
     let out_cnt = usize::from(info[29]);
-    let Some(res_cnt) = take_u32(&mut data) else { return "bad-res".into() };
+    let Some(res_cnt) = take_u32(&mut data) else {
+        return "bad-res".into();
+    };
     if res_cnt != 0 {
-        let Some(res_stride) = take_u32(&mut data) else { return "bad-rs".into() };
-        if take(&mut data, res_cnt * res_stride).is_none() { return "bad-rb".into(); }
+        let Some(res_stride) = take_u32(&mut data) else {
+            return "bad-rs".into();
+        };
+        if take(&mut data, res_cnt * res_stride).is_none() {
+            return "bad-rb".into();
+        }
     }
-    let Some(str_len) = take_u32(&mut data) else { return "bad-str".into() };
-    if take(&mut data, str_len).is_none() { return "bad-sb".into(); }
-    let Some(idx_cnt) = take_u32(&mut data) else { return "bad-idx".into() };
-    if take(&mut data, idx_cnt * 4).is_none() { return "bad-ib".into(); }
+    let Some(str_len) = take_u32(&mut data) else {
+        return "bad-str".into();
+    };
+    if take(&mut data, str_len).is_none() {
+        return "bad-sb".into();
+    }
+    let Some(idx_cnt) = take_u32(&mut data) else {
+        return "bad-idx".into();
+    };
+    if take(&mut data, idx_cnt * 4).is_none() {
+        return "bad-ib".into();
+    }
     let total = in_cnt + out_cnt + usize::from(info[30]);
     if total == 0 {
         return format!("st={stage} empty");
     }
-    let Some(stride) = take_u32(&mut data) else { return "bad-es".into() };
-    if stride < 16 { return format!("st={stage} stride={stride}"); }
-    let Some(elems) = take(&mut data, (in_cnt + out_cnt) * stride) else { return "bad-eb".into() };
+    let Some(stride) = take_u32(&mut data) else {
+        return "bad-es".into();
+    };
+    if stride < 16 {
+        return format!("st={stage} stride={stride}");
+    }
+    let Some(elems) = take(&mut data, (in_cnt + out_cnt) * stride) else {
+        return "bad-eb".into();
+    };
     let slice = elems.chunks_exact(stride);
     let picked: Vec<String> = if outputs {
-        slice.skip(in_cnt).take(out_cnt)
+        slice
+            .skip(in_cnt)
+            .take(out_cnt)
             .map(|r| {
                 let p = r[10];
-                format!("r{}..+{},c{},n{},a{},k{},t{},i{}", r[9], r[8], (p >> 4) & 3, p & 15, (p >> 6) & 1, r[11], r[12], r[13])
+                format!(
+                    "r{}..+{},c{},n{},a{},k{},t{},i{}",
+                    r[9],
+                    r[8],
+                    (p >> 4) & 3,
+                    p & 15,
+                    (p >> 6) & 1,
+                    r[11],
+                    r[12],
+                    r[13]
+                )
             })
             .collect()
     } else {
-        slice.take(in_cnt)
+        slice
+            .take(in_cnt)
             .map(|r| {
                 let p = r[10];
-                format!("r{}..+{},c{},n{},a{},k{},t{},i{}", r[9], r[8], (p >> 4) & 3, p & 15, (p >> 6) & 1, r[11], r[12], r[13])
+                format!(
+                    "r{}..+{},c{},n{},a{},k{},t{},i{}",
+                    r[9],
+                    r[8],
+                    (p >> 4) & 3,
+                    p & 15,
+                    (p >> 6) & 1,
+                    r[11],
+                    r[12],
+                    r[13]
+                )
             })
             .collect()
     };
@@ -1865,9 +2039,8 @@ fn diagnose_refused_emu_mesh_gfx(
     shaders: &[Arc<Shader>],
 ) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *ENABLED.get_or_init(|| {
-        std::env::var_os("VICTORY_EMU_MESH_DIAG").is_some_and(|v| v != "0")
-    });
+    let on = *ENABLED
+        .get_or_init(|| std::env::var_os("VICTORY_EMU_MESH_DIAG").is_some_and(|v| v != "0"));
     if !on {
         return;
     }
@@ -1934,17 +2107,31 @@ fn diagnose_refused_emu_mesh_gfx(
             .and_then(|p| p.data.try_into().ok())
             .map(|b: [u8; 8]| format!("{:#x}", u64::from_le_bytes(b)))
             .unwrap_or_else(|| "none".into());
-        let sig_cc = if out { victory_shader::FourCC::OSG1 } else { victory_shader::FourCC::ISG1 };
-        let sig = c.part(sig_cc).map(|p| summarize_sig(p.data)).unwrap_or_else(|| "none".into());
-        let psv = c.part(victory_shader::FourCC::PSV0).map(|p| summarize_psv(p.data, out)).unwrap_or_else(|| "none".into());
+        let sig_cc = if out {
+            victory_shader::FourCC::OSG1
+        } else {
+            victory_shader::FourCC::ISG1
+        };
+        let sig = c
+            .part(sig_cc)
+            .map(|p| summarize_sig(p.data))
+            .unwrap_or_else(|| "none".into());
+        let psv = c
+            .part(victory_shader::FourCC::PSV0)
+            .map(|p| summarize_psv(p.data, out))
+            .unwrap_or_else(|| "none".into());
         (sfi0, sig, psv)
     };
     let (vs_sfi0, vs_osg1, vs_psv0) = parse_info(vs_dxil, true);
-    let (ps_sfi0, ps_isg1, ps_psv0) = ps_dxil_ref
-        .as_deref()
-        .map_or_else(|| ("none".into(), "none".into(), "none".into()), |b| parse_info(b, false));
+    let (ps_sfi0, ps_isg1, ps_psv0) = ps_dxil_ref.as_deref().map_or_else(
+        || ("none".into(), "none".into(), "none".into()),
+        |b| parse_info(b, false),
+    );
     let nrt = (gfx_desc.NumRenderTargets as usize).min(8);
-    let rtvs: Vec<u32> = gfx_desc.RTVFormats[..nrt].iter().map(|f| f.0 as u32).collect();
+    let rtvs: Vec<u32> = gfx_desc.RTVFormats[..nrt]
+        .iter()
+        .map(|f| f.0 as u32)
+        .collect();
     tracing::warn!(
         ?shaders,
         %vs_only,
@@ -2091,9 +2278,31 @@ mod tests {
         g.targets.NumRenderTargets = 1;
         g.targets.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
         let name = super::super::library::name("mesh test", &root_blob, &[&ms, &ps], &g.describe());
-        mesh_pipeline(&host.device, &root, code(&ms), code(&ps), &g, g.blend, g.rasterizer, false, &name).expect("made");
+        mesh_pipeline(
+            &host.device,
+            &root,
+            code(&ms),
+            code(&ps),
+            &g,
+            g.blend,
+            g.rasterizer,
+            false,
+            &name,
+        )
+        .expect("made");
         let loaded = super::super::library::LOADED.load(Ordering::Relaxed);
-        mesh_pipeline(&host.device, &root, code(&ms), code(&ps), &g, g.blend, g.rasterizer, false, &name).expect("made again");
+        mesh_pipeline(
+            &host.device,
+            &root,
+            code(&ms),
+            code(&ps),
+            &g,
+            g.blend,
+            g.rasterizer,
+            false,
+            &name,
+        )
+        .expect("made again");
         assert!(
             super::super::library::LOADED.load(Ordering::Relaxed) > loaded,
             "the mesh pipeline was compiled again instead of loaded from the library"
@@ -2265,7 +2474,14 @@ mod tests {
             // SAFETY: valid heap and resource descriptions.
             unsafe {
                 host.device
-                    .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &rd, state, Some(&clear), &mut out)
+                    .CreateCommittedResource(
+                        &heap,
+                        D3D12_HEAP_FLAG_NONE,
+                        &rd,
+                        state,
+                        Some(&clear),
+                        &mut out,
+                    )
                     .unwrap();
             }
             out.unwrap()
@@ -2355,14 +2571,17 @@ mod tests {
             // SAFETY: open command list, live resources and views.
             unsafe {
                 list.list.ClearRenderTargetView(rtv, &[0.0; 4], None);
-                list.list.ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 0.5, 0, None);
-                list.list.OMSetRenderTargets(1, Some(&rtv), false, Some(&dsv));
+                list.list
+                    .ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 0.5, 0, None);
+                list.list
+                    .OMSetRenderTargets(1, Some(&rtv), false, Some(&dsv));
                 list.list.RSSetViewports(&[vp]);
                 list.list.RSSetScissorRects(&[rect]);
                 list.list.SetGraphicsRootSignature(&root);
                 list.list.SetPipelineState(&pso);
-                list.list
-                    .IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                list.list.IASetPrimitiveTopology(
+                    windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                );
                 list.list.DrawInstanced(3, 1, 0, 0);
                 list.list.ResourceBarrier(&[crate::host::transition(
                     &color,
@@ -2388,7 +2607,9 @@ mod tests {
                 let src = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: std::mem::transmute_copy(&color),
                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        SubresourceIndex: 0,
+                    },
                 };
                 list.list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
                 list.list.ResourceBarrier(&[crate::host::transition(
@@ -2409,8 +2630,16 @@ mod tests {
             }
         };
 
-        assert_eq!(run_draw(0.6, 1.0), 0, "depth 0.5 outside [0.6, 1.0] must be rejected");
-        assert_eq!(run_draw(0.4, 0.6), 255, "depth 0.5 inside [0.4, 0.6] must pass");
+        assert_eq!(
+            run_draw(0.6, 1.0),
+            0,
+            "depth 0.5 outside [0.6, 1.0] must be rejected"
+        );
+        assert_eq!(
+            run_draw(0.4, 0.6),
+            255,
+            "depth 0.5 inside [0.4, 0.6] must pass"
+        );
     }
 
     fn element(format: DXGI_FORMAT, offset: u32) -> D3D12_INPUT_ELEMENT_DESC {
@@ -2481,11 +2710,17 @@ mod tests {
         };
         let (clean, c, f) = sanitize_rasterizer_for(desc, false, true, 1);
         assert!(c && f);
-        assert_eq!(clean.ConservativeRaster, D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF);
+        assert_eq!(
+            clean.ConservativeRaster,
+            D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF
+        );
         assert_eq!(clean.ForcedSampleCount, 0);
         let (keep, c2, f2) = sanitize_rasterizer_for(desc, true, false, 0);
         assert!(!c2 && !f2);
-        assert_eq!(keep.ConservativeRaster, D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON);
+        assert_eq!(
+            keep.ConservativeRaster,
+            D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON
+        );
         assert_eq!(keep.ForcedSampleCount, 4);
     }
 
@@ -2523,4 +2758,3 @@ mod tests {
         }
     }
 }
-

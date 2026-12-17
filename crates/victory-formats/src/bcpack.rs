@@ -804,9 +804,7 @@ fn bc7<'a>(
     out: impl Iterator<Item = &'a mut [u8]>,
     t: &Tables,
 ) -> Result<(), Error> {
-    BC7_HISTORY.with_borrow_mut(|history| {
-        bc7_with(records, out, t, history)
-    })
+    BC7_HISTORY.with_borrow_mut(|history| bc7_with(records, out, t, history))
 }
 
 fn bc7_with<'a>(
@@ -1120,9 +1118,7 @@ fn bc6<'a>(
     out: impl Iterator<Item = &'a mut [u8]>,
     dictionary: &[(Bc6Ep, Bc6Ix)],
 ) -> Result<(), Error> {
-    BC6_HISTORY.with_borrow_mut(|history| {
-        bc6_with(records, out, dictionary, history)
-    })
+    BC6_HISTORY.with_borrow_mut(|history| bc6_with(records, out, dictionary, history))
 }
 
 fn bc6_with<'a>(

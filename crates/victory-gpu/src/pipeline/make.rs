@@ -87,7 +87,13 @@ impl Pending {
             key.update(s.stage.as_bytes());
             key.update(s.hash.as_bytes());
         }
-        key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
+        key.update(
+            graphics
+                .as_ref()
+                .map(|g| g.describe())
+                .unwrap_or_default()
+                .as_bytes(),
+        );
         Pending {
             screen: graphics.as_ref().is_some_and(|g| g.screen_pass()),
             shaders,
@@ -109,10 +115,19 @@ impl Pending {
     /// and objects go (MiniXS `LARP_CULL_FIRST`). Always waited for in full.
     pub(crate) fn culls(&self) -> bool {
         *self.culls.get_or_init(|| {
-            const NAMES: [&[u8]; 6] = [b"BatchCull", b"CullMeshlets", b"DepthPyramid", b"HiZ", b"Hzb", b"ResetCount"];
-            self.shaders
-                .iter()
-                .any(|s| NAMES.iter().any(|n| s.container.windows(n.len()).any(|w| w == *n)))
+            const NAMES: [&[u8]; 6] = [
+                b"BatchCull",
+                b"CullMeshlets",
+                b"DepthPyramid",
+                b"HiZ",
+                b"Hzb",
+                b"ResetCount",
+            ];
+            self.shaders.iter().any(|s| {
+                NAMES
+                    .iter()
+                    .any(|n| s.container.windows(n.len()).any(|w| w == *n))
+            })
         })
     }
 
@@ -305,7 +320,10 @@ unsafe extern "system" fn compiler_crashed(
     const CONTINUE_SEARCH: i32 = 0;
     // SAFETY: the system passes a live record.
     let record = unsafe { &*(*info).ExceptionRecord };
-    if record.ExceptionCode != ACCESS_VIOLATION || record.NumberParameters < 2 || record.ExceptionInformation[1] >= 0x10000 {
+    if record.ExceptionCode != ACCESS_VIOLATION
+        || record.NumberParameters < 2
+        || record.ExceptionInformation[1] >= 0x10000
+    {
         return CONTINUE_SEARCH;
     }
     if !COMPILING.try_with(|c| c.get()).unwrap_or(false) {
@@ -366,7 +384,10 @@ fn lost(slot: usize) {
     let known = bad_keys(|keys| !keys.insert(p.key.clone()));
     if !known && let Some(dir) = super::library::folder() {
         use std::io::Write;
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("warm-bad.txt"));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("warm-bad.txt"));
         if let Ok(mut f) = file {
             let _ = writeln!(f, "{} ended the compiler in a run: {:?}", p.key, p.shaders);
         }
@@ -436,7 +457,8 @@ static LIVE_WAIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 
 /// Live override for the non-lasting graphics wait budget (`@nonlasting_wait=<ms>`
 /// in `skip.txt`; `u64::MAX` = unset, `0` = disabled / fall back to legacy path).
-static LIVE_NONLASTING_WAIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+static LIVE_NONLASTING_WAIT_MS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(u64::MAX);
 
 /// Default per-frame wait budget (ms) for non-lasting graphics pipelines on
 /// non-DXR / emulated-mesh hosts (ported from larp LARP12 `LARP_PIPELINE_WAIT_MS=50`).
@@ -461,7 +483,10 @@ fn lasting_budget_now(p: &Pending, frame: u64) -> Duration {
         static ENV: OnceLock<Duration> = OnceLock::new();
         *ENV.get_or_init(|| {
             Duration::from_millis(
-                std::env::var("VICTORY_LASTING_LIVE_WAIT_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(50),
+                std::env::var("VICTORY_LASTING_LIVE_WAIT_MS")
+                    .ok()
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(50),
             )
         })
     };
@@ -469,12 +494,15 @@ fn lasting_budget_now(p: &Pending, frame: u64) -> Duration {
         || p.culls()
         || super::prep::state() == super::prep::PrepState::Waiting
         || p.shaders.iter().any(|s| {
-            BAKE_PIXEL_SHADERS.contains(&s.hash.as_str()) || s.ambient.is_some() || s.probe.is_some()
+            BAKE_PIXEL_SHADERS.contains(&s.hash.as_str())
+                || s.ambient.is_some()
+                || s.probe.is_some()
         })
     {
         return full;
     }
-    let in_world = world_frame_offset(frame, WAITING.load(Ordering::Relaxed)).is_some_and(|wf| wf >= boot_frames());
+    let in_world = world_frame_offset(frame, WAITING.load(Ordering::Relaxed))
+        .is_some_and(|wf| wf >= boot_frames());
     if in_world { cap } else { full }
 }
 
@@ -482,24 +510,48 @@ fn lasting_budget_now(p: &Pending, frame: u64) -> Duration {
 pub(crate) fn read_live_wait(text: &str) {
     let lw = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("@lasting_wait=")?.trim().parse::<f64>().ok())
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("@lasting_wait=")?
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
         .filter(|ms| ms.is_finite() && (0.0..=20_000.0).contains(ms))
         .map_or(u64::MAX, |ms| ms.round() as u64);
     if LIVE_LASTING_MS.swap(lw, Ordering::Relaxed) != lw && lw != u64::MAX {
-        tracing::info!(millis = lw, "world wait for compute and screen pipelines (@lasting_wait)");
+        tracing::info!(
+            millis = lw,
+            "world wait for compute and screen pipelines (@lasting_wait)"
+        );
     }
     let ms = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("@pipewait=")?.trim().parse::<f64>().ok())
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("@pipewait=")?
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
         .filter(|ms| ms.is_finite() && (0.0..=20_000.0).contains(ms))
         .map_or(u64::MAX, |ms| ms.round() as u64);
     let old = LIVE_WAIT_MS.swap(ms, std::sync::atomic::Ordering::Relaxed);
     if old != ms && ms != u64::MAX {
-        tracing::info!(millis = ms, "host pipeline wait budget per frame (@pipewait)");
+        tracing::info!(
+            millis = ms,
+            "host pipeline wait budget per frame (@pipewait)"
+        );
     }
     let nl = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("@nonlasting_wait=")?.trim().parse::<f64>().ok())
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("@nonlasting_wait=")?
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
         .filter(|ms| ms.is_finite() && (0.0..=20_000.0).contains(ms))
         .map_or(u64::MAX, |ms| ms.round() as u64);
     let old_nl = LIVE_NONLASTING_WAIT_MS.swap(nl, std::sync::atomic::Ordering::Relaxed);
@@ -541,8 +593,19 @@ fn parse_non_lasting_budget(live: u64, env_raw: Option<&str>, enabled: bool) -> 
         return (live > 0).then(|| Duration::from_millis(live));
     }
     match env_raw.map(str::trim) {
-        Some(s) if matches!(s.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") => None,
-        Some(s) => s.parse::<u64>().ok().filter(|&ms| ms > 0).map(Duration::from_millis),
+        Some(s)
+            if matches!(
+                s.to_ascii_lowercase().as_str(),
+                "0" | "off" | "false" | "no"
+            ) =>
+        {
+            None
+        }
+        Some(s) => s
+            .parse::<u64>()
+            .ok()
+            .filter(|&ms| ms > 0)
+            .map(Duration::from_millis),
         None => Some(Duration::from_millis(DEFAULT_NON_LASTING_WAIT_MS)),
     }
 }
@@ -552,7 +615,9 @@ fn parse_non_lasting_budget(live: u64, env_raw: Option<&str>, enabled: bool) -> 
 fn non_lasting_wait_budget() -> Option<Duration> {
     let live = LIVE_NONLASTING_WAIT_MS.load(Ordering::Relaxed);
     static ENV: OnceLock<Option<String>> = OnceLock::new();
-    let env_raw = ENV.get_or_init(|| std::env::var("VICTORY_NONLASTING_WAIT_MS").ok()).as_deref();
+    let env_raw = ENV
+        .get_or_init(|| std::env::var("VICTORY_NONLASTING_WAIT_MS").ok())
+        .as_deref();
     parse_non_lasting_budget(live, env_raw, lasting_pipewait_on())
 }
 
@@ -590,7 +655,10 @@ fn wait_budget() -> Duration {
 /// Whether steady-state live pipeline wait caps (Hydra `94d147a`) are enabled
 /// (`@pso_fast_wait=1` or `VICTORY_PSO_FAST_WAIT=1`, default OFF).
 fn pso_fast_wait_on() -> bool {
-    crate::live_off!(crate::switch::LiveFlag::PsoFastWait, "VICTORY_PSO_FAST_WAIT")
+    crate::live_off!(
+        crate::switch::LiveFlag::PsoFastWait,
+        "VICTORY_PSO_FAST_WAIT"
+    )
 }
 
 /// Waiting allowed per title frame for ordinary raster/mesh pipelines
@@ -612,7 +680,10 @@ fn raster_wait_budget() -> Duration {
 fn screen_budget() -> Duration {
     static BUDGET: OnceLock<Duration> = OnceLock::new();
     *BUDGET.get_or_init(|| {
-        let millis = std::env::var("VICTORY_SCREEN_WAIT_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10_000);
+        let millis = std::env::var("VICTORY_SCREEN_WAIT_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(10_000);
         Duration::from_millis(millis)
     })
 }
@@ -675,7 +746,12 @@ static WORLD_START_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
 fn world_frame_offset(frame: u64, waiting: u64) -> Option<u64> {
     let mut start = WORLD_START_FRAME.load(Ordering::Relaxed);
     if start == u64::MAX && waiting >= 16 {
-        match WORLD_START_FRAME.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed) {
+        match WORLD_START_FRAME.compare_exchange(
+            u64::MAX,
+            frame,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
             Ok(_) => {
                 start = frame;
                 tracing::info!(frame, waiting, "world pipeline boot window started");
@@ -701,7 +777,11 @@ fn effective_wait_slot_and_budget(
     raster_budget: Duration,
 ) -> (usize, Duration) {
     if !fast_wait {
-        return if screen { (1, screen_boot) } else { (0, compute_boot) };
+        return if screen {
+            (1, screen_boot)
+        } else {
+            (0, compute_boot)
+        };
     }
     let live = boot > 0 && world_frame.is_some_and(|wf| wf >= boot) && !scene_input;
     if screen {
@@ -970,7 +1050,10 @@ fn wait_title_quiet() {
     if !boot_wait_created() {
         return;
     }
-    let quiet = std::env::var("VICTORY_BOOT_QUIET_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(20_000u64);
+    let quiet = std::env::var("VICTORY_BOOT_QUIET_MS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(20_000u64);
     let began = Instant::now();
     while began.elapsed() < Duration::from_secs(300)
         && super::prep::state() == super::prep::PrepState::Waiting
@@ -1005,7 +1088,10 @@ fn wait(p: &Pending, frame: u64) {
         }
     } else {
         let raster = !screen && p.graphics.is_some();
-        let scene_input = p.shaders.iter().any(|s| s.ambient.is_some() || s.probe.is_some());
+        let scene_input = p
+            .shaders
+            .iter()
+            .any(|s| s.ambient.is_some() || s.probe.is_some());
         let waiting_now = WAITING.load(Ordering::Relaxed);
         let world_frame = world_frame_offset(frame, waiting_now);
         effective_wait_slot_and_budget(
@@ -1028,7 +1114,8 @@ fn wait(p: &Pending, frame: u64) {
     }
     // The frame the budget belongs to, and what was waited of it (or is
     // taken by a thread waiting now): [0] compute, [1] screen, [2] raster.
-    static SPENT: [Mutex<(u64, Duration)>; 3] = [const { Mutex::new((u64::MAX, Duration::ZERO)) }; 3];
+    static SPENT: [Mutex<(u64, Duration)>; 3] =
+        [const { Mutex::new((u64::MAX, Duration::ZERO)) }; 3];
     let spent_of = &SPENT[slot];
     let shared = shared_budget();
     let left = {
@@ -1055,7 +1142,9 @@ fn wait(p: &Pending, frame: u64) {
             break;
         }
         held = crate::prep_parts::rec_wait(crate::prep_parts::Part::RecWaitPso, || {
-            done.wait_timeout(held, rest).unwrap_or_else(|e| e.into_inner()).0
+            done.wait_timeout(held, rest)
+                .unwrap_or_else(|e| e.into_inner())
+                .0
         });
     }
     drop(held);
@@ -1112,7 +1201,11 @@ fn slow_limit() -> usize {
         if std::env::var_os("VICTORY_PIPELINE_SLOW").is_some_and(|v| v == "0") {
             usize::MAX
         } else {
-            (worker_count(asked_workers(), std::thread::available_parallelism().map_or(2, |n| n.get())) / 4).max(1)
+            (worker_count(
+                asked_workers(),
+                std::thread::available_parallelism().map_or(2, |n| n.get()),
+            ) / 4)
+                .max(1)
         }
     })
 }
@@ -1147,7 +1240,11 @@ impl Queue {
     /// Queues an unrequested pipeline or promotes one queued at creation.
     /// Returns whether it is new to the queue, or `None` if nothing changed.
     fn push(&mut self, p: &Arc<Pending>, priority: u8) -> Option<bool> {
-        self.push_as(p, priority, slow_limit() != usize::MAX && super::library::slow(&p.key))
+        self.push_as(
+            p,
+            priority,
+            slow_limit() != usize::MAX && super::library::slow(&p.key),
+        )
     }
 
     fn push_as(&mut self, p: &Arc<Pending>, priority: u8, slow: bool) -> Option<bool> {
@@ -1156,7 +1253,10 @@ impl Queue {
             return None;
         }
         p.queue_state.store(priority, Ordering::Relaxed);
-        if priority == REQUESTED && (p.screen || (lasting_pipewait_on() && p.lasting())) && screens_first() {
+        if priority == REQUESTED
+            && (p.screen || (lasting_pipewait_on() && p.lasting()))
+            && screens_first()
+        {
             self.screen.push_back(p.clone());
         } else if priority == REQUESTED {
             self.requested.push_back(p.clone());
@@ -1168,10 +1268,16 @@ impl Queue {
         Some(prev == NOT_QUEUED)
     }
 
-    fn pop(&mut self, screens_only: bool, slow_limit: usize, allow_bg: bool) -> Option<Arc<Pending>> {
+    fn pop(
+        &mut self,
+        screens_only: bool,
+        slow_limit: usize,
+        allow_bg: bool,
+    ) -> Option<Arc<Pending>> {
         // An early entry can have been promoted and claimed already.
         let unclaimed = |list: &mut VecDeque<Arc<Pending>>| {
-            std::iter::from_fn(|| list.pop_front()).find(|p| p.queue_state.load(Ordering::Relaxed) == EARLY)
+            std::iter::from_fn(|| list.pop_front())
+                .find(|p| p.queue_state.load(Ordering::Relaxed) == EARLY)
         };
         let mut p = self.screen.pop_front();
         self.last_urgent = p.is_some();
@@ -1218,7 +1324,10 @@ fn start(p: &Arc<Pending>, priority: u8) {
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(new) = queue.push(p, priority) {
         if new {
-            PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+            PEAK.fetch_max(
+                WAITING.fetch_add(1, Ordering::Relaxed) + 1,
+                Ordering::Relaxed,
+            );
         }
         // (One woken could be a worker that takes passes over the screen
         // alone: it would leave the pipeline to nobody.)
@@ -1257,7 +1366,10 @@ fn next(screens_only: bool) -> (Arc<Pending>, bool) {
             && !queue.slow.is_empty()
             && queue.screen.is_empty()
             && queue.requested.is_empty()
-            && queue.early.iter().all(|p| p.queue_state.load(Ordering::Relaxed) != EARLY)
+            && queue
+                .early
+                .iter()
+                .all(|p| p.queue_state.load(Ordering::Relaxed) != EARLY)
             && super::prep::controller().snapshot().listing_done
             && super::prep::controller().release_for_slow(queue.slow.len())
         {
@@ -1265,7 +1377,11 @@ fn next(screens_only: bool) -> (Arc<Pending>, bool) {
             continue;
         }
         let allow_bg = super::prep::controller().workers_may_take_background();
-        let limit = if waiting_boot { usize::MAX } else { slow_limit() };
+        let limit = if waiting_boot {
+            usize::MAX
+        } else {
+            slow_limit()
+        };
         if let Some(p) = queue.pop(screens_only, limit, allow_bg) {
             return (p, queue.last_urgent);
         }
@@ -1325,7 +1441,11 @@ fn wait_priority() -> windows::Win32::System::Threading::THREAD_PRIORITY {
     use windows::Win32::System::Threading::*;
     static P: OnceLock<i32> = OnceLock::new();
     match *P.get_or_init(|| {
-        std::env::var("VICTORY_PIPELINE_WAIT_PRIORITY").ok().and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0).clamp(-1, 1)
+        std::env::var("VICTORY_PIPELINE_WAIT_PRIORITY")
+            .ok()
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(0)
+            .clamp(-1, 1)
     }) {
         -1 => THREAD_PRIORITY_BELOW_NORMAL,
         1 => THREAD_PRIORITY_ABOVE_NORMAL,
@@ -1344,11 +1464,16 @@ fn spawn_worker(screens_only: bool) -> bool {
             // Below the title's own threads (loading, recording),
             // and the streaming one, which is below normal itself
             // (`VICTORY_PIPELINE_LOWEST=0`: level with it, as before).
-            let lowest = !screens_only && std::env::var_os("VICTORY_PIPELINE_LOWEST").is_none_or(|v| v != "0");
+            let lowest = !screens_only
+                && std::env::var_os("VICTORY_PIPELINE_LOWEST").is_none_or(|v| v != "0");
             // SAFETY: a plain call on our own thread.
             unsafe {
                 use windows::Win32::System::Threading::*;
-                let priority = if lowest { THREAD_PRIORITY_LOWEST } else { THREAD_PRIORITY_BELOW_NORMAL };
+                let priority = if lowest {
+                    THREAD_PRIORITY_LOWEST
+                } else {
+                    THREAD_PRIORITY_BELOW_NORMAL
+                };
                 let _ = SetThreadPriority(GetCurrentThread(), priority);
             }
             let mut boosted = false;
@@ -1591,24 +1716,231 @@ mod tests {
         let s_live = Duration::from_millis(24);
         let r = Duration::from_millis(4);
         // Default OFF keeps stock budgets regardless of world frame.
-        assert_eq!(effective_wait_slot_and_budget(false, false, false, false, Some(200), 0, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
-        assert_eq!(effective_wait_slot_and_budget(false, true, false, false, Some(200), 0, 180, c_boot, c_live, s_boot, s_live, r), (1, s_boot));
-        assert_eq!(effective_wait_slot_and_budget(false, false, true, false, Some(200), 0, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                false,
+                false,
+                false,
+                false,
+                Some(200),
+                0,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                false,
+                true,
+                false,
+                false,
+                Some(200),
+                0,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (1, s_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                false,
+                false,
+                true,
+                false,
+                Some(200),
+                0,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
         // Menu/loading frames (`world_frame = None`) and first 180 world frames keep full boot budgets.
-        assert_eq!(effective_wait_slot_and_budget(true, false, false, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, true, false, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r), (1, s_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, false, true, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, false, false, false, Some(50), 100, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, true, false, false, Some(50), 100, 180, c_boot, c_live, s_boot, s_live, r), (1, s_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, false, true, false, Some(50), 100, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true, false, false, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r
+            ),
+            (0, c_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true, true, false, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r
+            ),
+            (1, s_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true, false, true, false, None, 2, 180, c_boot, c_live, s_boot, s_live, r
+            ),
+            (0, c_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                false,
+                false,
+                Some(50),
+                100,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                true,
+                false,
+                false,
+                Some(50),
+                100,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (1, s_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                true,
+                false,
+                Some(50),
+                100,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
         // Live steady-state caps ordinary compute/screen/raster passes, preserving scene_input.
-        assert_eq!(effective_wait_slot_and_budget(true, false, false, false, Some(200), 5, 180, c_boot, c_live, s_boot, s_live, r), (0, c_live));
-        assert_eq!(effective_wait_slot_and_budget(true, true, false, false, Some(200), 5, 180, c_boot, c_live, s_boot, s_live, r), (1, s_live));
-        assert_eq!(effective_wait_slot_and_budget(true, false, false, true, Some(200), 5, 180, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
-        assert_eq!(effective_wait_slot_and_budget(true, false, true, false, Some(200), 5, 180, c_boot, c_live, s_boot, s_live, r), (2, r));
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                false,
+                false,
+                Some(200),
+                5,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_live)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                true,
+                false,
+                false,
+                Some(200),
+                5,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (1, s_live)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                false,
+                true,
+                Some(200),
+                5,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                true,
+                false,
+                Some(200),
+                5,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (2, r)
+        );
         // Large post-load burst (`waiting > 50`) preserves full screen budget so one-off lighting bakes are never dropped.
-        assert_eq!(effective_wait_slot_and_budget(true, true, false, false, Some(200), 80, 180, c_boot, c_live, s_boot, s_live, r), (1, s_boot));
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                true,
+                false,
+                false,
+                Some(200),
+                80,
+                180,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (1, s_boot)
+        );
         // boot=0 disables live capping.
-        assert_eq!(effective_wait_slot_and_budget(true, false, false, false, Some(200), 5, 0, c_boot, c_live, s_boot, s_live, r), (0, c_boot));
+        assert_eq!(
+            effective_wait_slot_and_budget(
+                true,
+                false,
+                false,
+                false,
+                Some(200),
+                5,
+                0,
+                c_boot,
+                c_live,
+                s_boot,
+                s_live,
+                r
+            ),
+            (0, c_boot)
+        );
     }
 }

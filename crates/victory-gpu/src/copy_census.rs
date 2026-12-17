@@ -147,7 +147,9 @@ pub(crate) fn log(frames: f64) {
         let tiled = crate::port::is_tiled_range(*start, *len);
         let section = crate::inplace::stretch(*start as usize, *len as usize).is_some();
         let wc = crate::wc::whole(*start as usize, *len as usize);
-        let verdict = classify(*len, e.in_place, tiled, section, copy_mb, chg, back_mb, binds);
+        let verdict = classify(
+            *len, e.in_place, tiled, section, copy_mb, chg, back_mb, binds,
+        );
         if verdict == "GOOD-INPLACE" {
             good_mb += copy_mb + back_mb;
             if good_addrs.len() < 8 {
@@ -161,7 +163,11 @@ pub(crate) fn log(frames: f64) {
         } else {
             "sys"
         };
-        let zone = if start.saturating_add(*len) <= (1u64 << 32) { "<4G" } else { ">=4G" };
+        let zone = if start.saturating_add(*len) <= (1u64 << 32) {
+            "<4G"
+        } else {
+            ">=4G"
+        };
         let mem = if section { "sec" } else { "priv" };
         let cache = if wc { "wc" } else { "wb" };
         lines.push(format!(
@@ -184,10 +190,25 @@ mod tests {
 
     #[test]
     fn classifies_pcie_inplace_candidates_vs_vram_hot_and_tiled() {
-        assert_eq!(classify(4 << 20, false, false, true, 1.5, 4.0, 0.2, 8.0), "GOOD-INPLACE");
-        assert_eq!(classify(4 << 20, true, false, true, 0.0, 0.0, 0.0, 50.0), "ALREADY-INPLACE");
-        assert_eq!(classify(4 << 20, false, true, true, 2.0, 4.0, 0.0, 4.0), "TILED-NO-INPLACE");
-        assert_eq!(classify(128 << 20, false, false, true, 0.1, 1.0, 0.0, 800.0), "GPU-HOT-VRAM");
-        assert_eq!(classify(64 << 20, false, false, false, 0.2, 1.0, 4.5, 10.0), "BACK-HEAVY");
+        assert_eq!(
+            classify(4 << 20, false, false, true, 1.5, 4.0, 0.2, 8.0),
+            "GOOD-INPLACE"
+        );
+        assert_eq!(
+            classify(4 << 20, true, false, true, 0.0, 0.0, 0.0, 50.0),
+            "ALREADY-INPLACE"
+        );
+        assert_eq!(
+            classify(4 << 20, false, true, true, 2.0, 4.0, 0.0, 4.0),
+            "TILED-NO-INPLACE"
+        );
+        assert_eq!(
+            classify(128 << 20, false, false, true, 0.1, 1.0, 0.0, 800.0),
+            "GPU-HOT-VRAM"
+        );
+        assert_eq!(
+            classify(64 << 20, false, false, false, 0.2, 1.0, 4.5, 10.0),
+            "BACK-HEAVY"
+        );
     }
 }

@@ -510,9 +510,14 @@ impl LoadedImage {
                 // (default ON since 12-07; `0`/`off`/`false`/`no` turns it off).
                 #[cfg(target_arch = "x86_64")]
                 {
-                    crate::threads::set_denormals(!std::env::var("VICTORY_DENORMALS").is_ok_and(|v| {
-                        matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no")
-                    }));
+                    crate::threads::set_denormals(!std::env::var("VICTORY_DENORMALS").is_ok_and(
+                        |v| {
+                            matches!(
+                                v.trim().to_ascii_lowercase().as_str(),
+                                "0" | "false" | "off" | "no"
+                            )
+                        },
+                    ));
                     crate::threads::denormals_off();
                 }
                 type Entry = unsafe extern "system" fn(*mut c_void) -> u32;

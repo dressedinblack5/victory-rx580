@@ -8,11 +8,36 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 type Hr = i32;
-type Committed = unsafe extern "system" fn(*mut c_void, *const c_void, u32, *const u8, u32, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
-type Committed1 =
-    unsafe extern "system" fn(*mut c_void, *const c_void, u32, *const u8, u32, *const c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
-type Heap = unsafe extern "system" fn(*mut c_void, *const u64, *const c_void, *mut *mut c_void) -> Hr;
-type Heap1 = unsafe extern "system" fn(*mut c_void, *const u64, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+type Committed = unsafe extern "system" fn(
+    *mut c_void,
+    *const c_void,
+    u32,
+    *const u8,
+    u32,
+    *const c_void,
+    *const c_void,
+    *mut *mut c_void,
+) -> Hr;
+type Committed1 = unsafe extern "system" fn(
+    *mut c_void,
+    *const c_void,
+    u32,
+    *const u8,
+    u32,
+    *const c_void,
+    *const c_void,
+    *const c_void,
+    *mut *mut c_void,
+) -> Hr;
+type Heap =
+    unsafe extern "system" fn(*mut c_void, *const u64, *const c_void, *mut *mut c_void) -> Hr;
+type Heap1 = unsafe extern "system" fn(
+    *mut c_void,
+    *const u64,
+    *const c_void,
+    *const c_void,
+    *mut *mut c_void,
+) -> Hr;
 type Info = unsafe extern "system" fn(*mut c_void, *mut [u64; 2], u32, u32, *const u8);
 
 static mut COMMITTED: Option<Committed> = None;
@@ -38,8 +63,18 @@ unsafe fn heap_bytes(heap: *mut c_void) -> u64 {
     d[0]
 }
 
-unsafe extern "system" fn open_address(this: *mut c_void, at: *const c_void, riid: *const c_void, out: *mut *mut c_void) -> Hr {
-    type F = unsafe extern "system" fn(*mut c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+unsafe extern "system" fn open_address(
+    this: *mut c_void,
+    at: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const c_void,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> Hr;
     // SAFETY: forwarded as asked.
     let hr = unsafe { std::mem::transmute::<usize, F>(MORE[0])(this, at, riid, out) };
     if hr >= 0 && !out.is_null() {
@@ -50,8 +85,18 @@ unsafe extern "system" fn open_address(this: *mut c_void, at: *const c_void, rii
     }
     hr
 }
-unsafe extern "system" fn open_mapping(this: *mut c_void, handle: *const c_void, riid: *const c_void, out: *mut *mut c_void) -> Hr {
-    type F = unsafe extern "system" fn(*mut c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+unsafe extern "system" fn open_mapping(
+    this: *mut c_void,
+    handle: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const c_void,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> Hr;
     // SAFETY: forwarded as asked.
     let hr = unsafe { std::mem::transmute::<usize, F>(MORE[1])(this, handle, riid, out) };
     if hr >= 0 && !out.is_null() {
@@ -62,8 +107,20 @@ unsafe extern "system" fn open_mapping(this: *mut c_void, handle: *const c_void,
     }
     hr
 }
-unsafe extern "system" fn open_address1(this: *mut c_void, at: *const c_void, size: usize, riid: *const c_void, out: *mut *mut c_void) -> Hr {
-    type F = unsafe extern "system" fn(*mut c_void, *const c_void, usize, *const c_void, *mut *mut c_void) -> Hr;
+unsafe extern "system" fn open_address1(
+    this: *mut c_void,
+    at: *const c_void,
+    size: usize,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const c_void,
+        usize,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> Hr;
     // SAFETY: forwarded as asked.
     let hr = unsafe { std::mem::transmute::<usize, F>(MORE[2])(this, at, size, riid, out) };
     if hr >= 0 && !out.is_null() {
@@ -74,11 +131,31 @@ unsafe extern "system" fn open_address1(this: *mut c_void, at: *const c_void, si
     hr
 }
 unsafe extern "system" fn committed2(
-    this: *mut c_void, p: *const c_void, f: u32, d: *const u8, s: u32, c: *const c_void, session: *const c_void, riid: *const c_void, out: *mut *mut c_void,
+    this: *mut c_void,
+    p: *const c_void,
+    f: u32,
+    d: *const u8,
+    s: u32,
+    c: *const c_void,
+    session: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
 ) -> Hr {
-    type F = unsafe extern "system" fn(*mut c_void, *const c_void, u32, *const u8, u32, *const c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const c_void,
+        u32,
+        *const u8,
+        u32,
+        *const c_void,
+        *const c_void,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> Hr;
     // SAFETY: forwarded as asked.
-    let hr = unsafe { std::mem::transmute::<usize, F>(MORE[3])(this, p, f, d, s, c, session, riid, out) };
+    let hr = unsafe {
+        std::mem::transmute::<usize, F>(MORE[3])(this, p, f, d, s, c, session, riid, out)
+    };
     if hr >= 0 && !d.is_null() && !out.is_null() {
         let bytes = unsafe { size_of(this, d) };
         let at = note(bytes, || format!("c2 {}", desc_text(d)));
@@ -88,11 +165,37 @@ unsafe extern "system" fn committed2(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe extern "system" fn committed3(
-    this: *mut c_void, p: *const c_void, f: u32, d: *const u8, layout: u32, c: *const c_void, session: *const c_void, n: u32, casts: *const c_void, riid: *const c_void, out: *mut *mut c_void,
+    this: *mut c_void,
+    p: *const c_void,
+    f: u32,
+    d: *const u8,
+    layout: u32,
+    c: *const c_void,
+    session: *const c_void,
+    n: u32,
+    casts: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
 ) -> Hr {
-    type F = unsafe extern "system" fn(*mut c_void, *const c_void, u32, *const u8, u32, *const c_void, *const c_void, u32, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+    type F = unsafe extern "system" fn(
+        *mut c_void,
+        *const c_void,
+        u32,
+        *const u8,
+        u32,
+        *const c_void,
+        *const c_void,
+        u32,
+        *const c_void,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> Hr;
     // SAFETY: forwarded as asked.
-    let hr = unsafe { std::mem::transmute::<usize, F>(MORE[4])(this, p, f, d, layout, c, session, n, casts, riid, out) };
+    let hr = unsafe {
+        std::mem::transmute::<usize, F>(MORE[4])(
+            this, p, f, d, layout, c, session, n, casts, riid, out,
+        )
+    };
     if hr >= 0 && !d.is_null() && !out.is_null() {
         let bytes = unsafe { size_of(this, d) };
         let at = note(bytes, || format!("c3 {}", desc_text(d)));
@@ -100,14 +203,27 @@ unsafe extern "system" fn committed3(
     }
     hr
 }
-type Any4 = unsafe extern "system" fn(*mut c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
-type Any5 = unsafe extern "system" fn(*mut c_void, *const c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+type Any4 =
+    unsafe extern "system" fn(*mut c_void, *const c_void, *const c_void, *mut *mut c_void) -> Hr;
+type Any5 = unsafe extern "system" fn(
+    *mut c_void,
+    *const c_void,
+    *const c_void,
+    *const c_void,
+    *mut *mut c_void,
+) -> Hr;
 /// Slots 9 (allocator), 10 (graphics), 11 (compute), 14 (descriptor heap), 47 (pipeline state).
 static mut OTHER: [usize; 5] = [0; 5];
-pub(crate) static COUNTS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+pub(crate) static COUNTS: [std::sync::atomic::AtomicU64; 6] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 macro_rules! counted {
     ($name:ident, $i:expr) => {
-        unsafe extern "system" fn $name(this: *mut c_void, a: *const c_void, riid: *const c_void, out: *mut *mut c_void) -> Hr {
+        unsafe extern "system" fn $name(
+            this: *mut c_void,
+            a: *const c_void,
+            riid: *const c_void,
+            out: *mut *mut c_void,
+        ) -> Hr {
             COUNTS[$i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if $i == 3 && !a.is_null() {
                 // D3D12_DESCRIPTOR_HEAP_DESC: type, count.
@@ -123,7 +239,12 @@ counted!(graphics, 1);
 counted!(compute, 2);
 counted!(descriptors, 3);
 counted!(state, 4);
-unsafe extern "system" fn allocator(this: *mut c_void, kind: *const c_void, riid: *const c_void, out: *mut *mut c_void) -> Hr {
+unsafe extern "system" fn allocator(
+    this: *mut c_void,
+    kind: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
     COUNTS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: forwarded as asked (the type is passed by value).
     unsafe { std::mem::transmute::<usize, Any4>(OTHER[0])(this, kind, riid, out) }
@@ -136,7 +257,12 @@ static SEEN: Mutex<Option<HashMap<usize, (u64, u64, u64, String)>>> = Mutex::new
 
 fn caller() -> usize {
     unsafe extern "system" {
-        fn RtlCaptureStackBackTrace(skip: u32, n: u32, out: *mut *mut c_void, hash: *mut u32) -> u16;
+        fn RtlCaptureStackBackTrace(
+            skip: u32,
+            n: u32,
+            out: *mut *mut c_void,
+            hash: *mut u32,
+        ) -> u16;
     }
     let mut frames = [std::ptr::null_mut(); 4];
     // SAFETY: room for four frames.
@@ -172,7 +298,11 @@ struct Tracker {
 struct Vtbl([*const (); 3]);
 // SAFETY: function pointers only.
 unsafe impl Sync for Vtbl {}
-static TRACKER_VTBL: Vtbl = Vtbl([t_query as *const (), t_add as *const (), t_release as *const ()]);
+static TRACKER_VTBL: Vtbl = Vtbl([
+    t_query as *const (),
+    t_add as *const (),
+    t_release as *const (),
+]);
 unsafe extern "system" fn t_query(_: *mut Tracker, _: *const c_void, out: *mut *mut c_void) -> Hr {
     // SAFETY: an out pointer.
     unsafe { *out = std::ptr::null_mut() };
@@ -196,7 +326,9 @@ unsafe extern "system" fn t_release(t: *mut Tracker) -> u32 {
     }
     left
 }
-const TRACK_GUID: [u8; 16] = [0x7a, 0x1c, 0x5e, 0x9d, 0x3b, 0x42, 0x4f, 0x11, 0x9a, 0x77, 0x10, 0x2c, 0x5d, 0x6e, 0x8f, 0x31];
+const TRACK_GUID: [u8; 16] = [
+    0x7a, 0x1c, 0x5e, 0x9d, 0x3b, 0x42, 0x4f, 0x11, 0x9a, 0x77, 0x10, 0x2c, 0x5d, 0x6e, 0x8f, 0x31,
+];
 
 fn track(object: *mut c_void, at: usize, bytes: u64) {
     if object.is_null() {
@@ -204,11 +336,19 @@ fn track(object: *mut c_void, at: usize, bytes: u64) {
     }
     {
         let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-        let e = live.get_or_insert_with(HashMap::new).entry(at).or_insert((0, 0));
+        let e = live
+            .get_or_insert_with(HashMap::new)
+            .entry(at)
+            .or_insert((0, 0));
         e.0 += 1;
         e.1 += bytes;
     }
-    let t = Box::into_raw(Box::new(Tracker { vtbl: &TRACKER_VTBL.0, refs: std::sync::atomic::AtomicU32::new(1), at, bytes }));
+    let t = Box::into_raw(Box::new(Tracker {
+        vtbl: &TRACKER_VTBL.0,
+        refs: std::sync::atomic::AtomicU32::new(1),
+        at,
+        bytes,
+    }));
     type SetIface = unsafe extern "system" fn(*mut c_void, *const [u8; 16], *mut c_void) -> Hr;
     // SAFETY: an ID3D12Object; slot 5 is SetPrivateDataInterface, which takes
     // its own reference to the tracker.
@@ -223,7 +363,10 @@ fn track(object: *mut c_void, at: usize, bytes: u64) {
 fn note(bytes: u64, what: impl FnOnce() -> String) -> usize {
     let at = caller();
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let e = seen.get_or_insert_with(HashMap::new).entry(at).or_insert((0, 0, 0, String::new()));
+    let e = seen
+        .get_or_insert_with(HashMap::new)
+        .entry(at)
+        .or_insert((0, 0, 0, String::new()));
     e.0 += 1;
     e.1 += bytes;
     if bytes > e.2 {
@@ -306,7 +449,12 @@ unsafe extern "system" fn committed1(
     hr
 }
 
-unsafe extern "system" fn heap(this: *mut c_void, d: *const u64, riid: *const c_void, out: *mut *mut c_void) -> Hr {
+unsafe extern "system" fn heap(
+    this: *mut c_void,
+    d: *const u64,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
     // SAFETY: forwarded as asked.
     let hr = unsafe { HEAP.unwrap()(this, d, riid, out) };
     if hr >= 0 && !d.is_null() {
@@ -319,7 +467,13 @@ unsafe extern "system" fn heap(this: *mut c_void, d: *const u64, riid: *const c_
     hr
 }
 
-unsafe extern "system" fn heap1(this: *mut c_void, d: *const u64, session: *const c_void, riid: *const c_void, out: *mut *mut c_void) -> Hr {
+unsafe extern "system" fn heap1(
+    this: *mut c_void,
+    d: *const u64,
+    session: *const c_void,
+    riid: *const c_void,
+    out: *mut *mut c_void,
+) -> Hr {
     // SAFETY: forwarded as asked.
     let hr = unsafe { HEAP1.unwrap()(this, d, session, riid, out) };
     if hr >= 0 && !d.is_null() {
@@ -386,7 +540,12 @@ pub(crate) fn install(device: *mut c_void) {
                         let mut all: Vec<_> = map.iter().filter(|(_, v)| v.1 > 0).collect();
                         all.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
                         let total: u64 = all.iter().map(|(_, v)| v.1).sum();
-                        let top = all.iter().take(12).map(|(at, v)| format!("exe+{:#x}:{}MB/{}n", at, v.1 >> 20, v.0)).collect::<Vec<_>>().join(" | ");
+                        let top = all
+                            .iter()
+                            .take(12)
+                            .map(|(at, v)| format!("exe+{:#x}:{}MB/{}n", at, v.1 >> 20, v.0))
+                            .collect::<Vec<_>>()
+                            .join(" | ");
                         tracing::info!(live_mb = total >> 20, "alloc watch, alive now: {top}");
                     }
                 }
@@ -398,10 +557,21 @@ pub(crate) fn install(device: *mut c_void) {
                 let top = all
                     .iter()
                     .take(14)
-                    .map(|(at, v)| format!("exe+{:#x}:{}MB/{}n max {}MB [{}]", at, v.1 >> 20, v.0, v.2 >> 20, v.3))
+                    .map(|(at, v)| {
+                        format!(
+                            "exe+{:#x}:{}MB/{}n max {}MB [{}]",
+                            at,
+                            v.1 >> 20,
+                            v.0,
+                            v.2 >> 20,
+                            v.3
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(" | ");
-                if let Some([[lb, lu, ..], [sb, su, ..]]) = crate::host::host().and_then(|h| h.video_memory_groups()) {
+                if let Some([[lb, lu, ..], [sb, su, ..]]) =
+                    crate::host::host().and_then(|h| h.video_memory_groups())
+                {
                     tracing::info!(
                         local_budget_mb = lb >> 20,
                         local_used_mb = lu >> 20,
@@ -410,9 +580,22 @@ pub(crate) fn install(device: *mut c_void) {
                         "alloc watch, the card's budget"
                     );
                 }
-                let c = COUNTS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed));
-                tracing::info!(allocators = c[0], graphics = c[1], compute = c[2], descriptor_heaps = c[3], descriptors = c[5], pipeline_states = c[4], "alloc watch, other objects made");
-                tracing::info!(total_mb = total >> 20, "alloc watch (made, not net of releases): {top}");
+                let c = COUNTS
+                    .each_ref()
+                    .map(|c| c.load(std::sync::atomic::Ordering::Relaxed));
+                tracing::info!(
+                    allocators = c[0],
+                    graphics = c[1],
+                    compute = c[2],
+                    descriptor_heaps = c[3],
+                    descriptors = c[5],
+                    pipeline_states = c[4],
+                    "alloc watch, other objects made"
+                );
+                tracing::info!(
+                    total_mb = total >> 20,
+                    "alloc watch (made, not net of releases): {top}"
+                );
             }
         });
     });

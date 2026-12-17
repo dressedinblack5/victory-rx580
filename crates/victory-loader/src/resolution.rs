@@ -507,7 +507,7 @@ pub(crate) unsafe fn matches(base: usize, size: usize, site: &Site) -> Patched {
 #[cfg(windows)]
 pub(crate) unsafe fn write(base: usize, size: usize, site: &Site, code: &[u8]) -> Patched {
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-    use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE};
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     if code.len() > site.bytes.len() {
         return Patched::Failed("replacement longer than the bytes compared");
@@ -594,11 +594,10 @@ fn fit_to_screen(output: (u32, u32)) -> (u32, u32) {
 #[cfg(windows)]
 fn screen_work_area() -> Option<(u32, u32)> {
     use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
     let mut area = RECT::default();
     // SAFETY: `area` receives the primary monitor's work area.
-    let known =
-        unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
+    let known = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
     if known == 0 {
         return None;
     }
@@ -892,7 +891,7 @@ mod tests {
     #[test]
     fn a_site_is_written_only_over_its_bytes() {
         use windows_sys::Win32::System::Memory::{
-            VirtualAlloc, VirtualFree, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READ,
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READ, VirtualAlloc, VirtualFree,
         };
         // SAFETY: fresh memory of our own, read-only to code as the image's is.
         unsafe {

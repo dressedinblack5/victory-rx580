@@ -34,8 +34,12 @@ fn skip_file_flag(name: &str) -> Option<bool> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut live: Option<bool> = None;
     for line in text.lines() {
-        let Some(rest) = line.trim().strip_prefix('@') else { continue };
-        let Some((k, v)) = rest.split_once('=') else { continue };
+        let Some(rest) = line.trim().strip_prefix('@') else {
+            continue;
+        };
+        let Some((k, v)) = rest.split_once('=') else {
+            continue;
+        };
         if k.trim().eq_ignore_ascii_case(name) {
             match v.trim() {
                 "1" | "on" | "true" => live = Some(true),
@@ -93,11 +97,14 @@ struct Flight {
 impl Flight {
     fn acquire(path: &Path) -> Self {
         let mut entries = gates().lock().unwrap_or_else(|e| e.into_inner());
-        let gate = entries.get(path).and_then(Weak::upgrade).unwrap_or_else(|| {
-            let gate = Arc::new(Mutex::new(()));
-            entries.insert(path.to_owned(), Arc::downgrade(&gate));
-            gate
-        });
+        let gate = entries
+            .get(path)
+            .and_then(Weak::upgrade)
+            .unwrap_or_else(|| {
+                let gate = Arc::new(Mutex::new(()));
+                entries.insert(path.to_owned(), Arc::downgrade(&gate));
+                gate
+            });
         Self {
             path: path.to_owned(),
             gate: Some(gate),
@@ -165,8 +172,10 @@ impl Cache {
         }
         if dedup {
             // Hash-identical misses in the same cache share one conversion.
-            let gate_path = std::fs::canonicalize(&self.root)?
-                .join(path.strip_prefix(&self.root).expect("cache key is under root"));
+            let gate_path = std::fs::canonicalize(&self.root)?.join(
+                path.strip_prefix(&self.root)
+                    .expect("cache key is under root"),
+            );
             let flight = Flight::acquire(&gate_path);
             let _guard = flight.lock();
             if path.is_file() {

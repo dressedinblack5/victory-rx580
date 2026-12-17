@@ -48,7 +48,8 @@ const MOST: usize = 8 << 20;
 
 /// Since the last frame-rate line: copies at their place, their bytes, those
 /// out of a host copy, and texture copies out of one.
-pub(super) static STATS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+pub(super) static STATS: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// What the CPU does at submission for a copy at its place in a list.
 pub(super) struct Placed {
@@ -70,8 +71,12 @@ impl Placed {
     /// Whether the copy's bytes are the title's own although flights in the air
     /// (`written`) may write them (`super::placed_is_titles`).
     pub(super) fn titles(&self, written: &[(usize, usize)]) -> bool {
-        super::placed_is_titles(self.dst, self.len, touches(written, self.dst, self.dst + self.len))
-            && (!touches(written, self.src, self.src + self.len) || super::fill_is_titles(self.src, self.len))
+        super::placed_is_titles(
+            self.dst,
+            self.len,
+            touches(written, self.dst, self.dst + self.len),
+        ) && (!touches(written, self.src, self.src + self.len)
+            || super::fill_is_titles(self.src, self.len))
     }
 
     /// Whether flights that write `written` are waited for.
@@ -134,14 +139,24 @@ pub(super) enum Waits {
 /// before.)
 pub(super) fn read_by(runs: &[&HostList], written: &[(usize, usize)]) -> bool {
     static ALL: OnceLock<bool> = OnceLock::new();
-    let all = *ALL.get_or_init(|| std::env::var_os("VICTORY_PLACED_READERS").is_some_and(|v| v == "0"));
+    let all =
+        *ALL.get_or_init(|| std::env::var_os("VICTORY_PLACED_READERS").is_some_and(|v| v == "0"));
     let mut ranges: Vec<(usize, usize)> = Vec::new();
     let waits = |p: &Placed| matches!(p.waits(written), Waits::ForReaders);
     if all {
         for list in runs {
             let steps = &list.deferred().copies;
-            let placed = steps.iter().filter_map(|s| if let Step::Placed(p) = s { Some(p) } else { None });
-            let placed: Vec<_> = placed.filter(|p| waits(p)).map(|p| (p.dst, p.dst + p.len)).collect();
+            let placed = steps.iter().filter_map(|s| {
+                if let Step::Placed(p) = s {
+                    Some(p)
+                } else {
+                    None
+                }
+            });
+            let placed: Vec<_> = placed
+                .filter(|p| waits(p))
+                .map(|p| (p.dst, p.dst + p.len))
+                .collect();
             join_ranges(&mut ranges, placed);
         }
     }
@@ -255,14 +270,16 @@ pub(super) fn left_lately(at: usize, len: usize) -> bool {
     }
     let now = crate::frame::current();
     let left = LEFT.read().unwrap_or_else(|e| e.into_inner());
-    left.iter().any(|&(from, to, frame)| frame + 8 >= now && at < to && from < at + len)
+    left.iter()
+        .any(|&(from, to, frame)| frame + 8 >= now && at < to && from < at + len)
 }
 
 /// Diagnostics: the steps found reading what a copy at its place writes
 /// ([`read_by`]) since the last frame line: another such copy, a buffer copy,
 /// a fill, a texture, a step of ours.
 #[cfg(feature = "diagnostics")]
-pub(super) static READERS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+pub(super) static READERS: [std::sync::atomic::AtomicU64; 5] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
 
 /// Everything recorded so far is done, and seen, before what follows.
 ///
@@ -366,25 +383,43 @@ impl HostList {
                         return false;
                     };
                     unsafe {
-                        self.list.CopyBufferRegion(&between, 0, &from.buffer, offset, len as u64);
+                        self.list
+                            .CopyBufferRegion(&between, 0, &from.buffer, offset, len as u64);
                         if crate::toggled!("VICTORY_COPY_DEST_FIX") {
                             self.list.ResourceBarrier(&[
-                                transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE),
-                                transition(&to.buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST),
+                                transition(
+                                    &between,
+                                    D3D12_RESOURCE_STATE_COPY_DEST,
+                                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                ),
+                                transition(
+                                    &to.buffer,
+                                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                    D3D12_RESOURCE_STATE_COPY_DEST,
+                                ),
                             ]);
                         } else {
-                            self.list.ResourceBarrier(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                            self.list.ResourceBarrier(&[transition(
+                                &between,
+                                D3D12_RESOURCE_STATE_COPY_DEST,
+                                D3D12_RESOURCE_STATE_COPY_SOURCE,
+                            )]);
                         }
                         wait_for_all(host, &self.list);
-                        self.list.CopyBufferRegion(&to.buffer, at, &between, 0, len as u64);
+                        self.list
+                            .CopyBufferRegion(&to.buffer, at, &between, 0, len as u64);
                     }
                 } else {
-                    unsafe { self.list.CopyBufferRegion(&to.buffer, at, &from.buffer, offset, len as u64) };
+                    unsafe {
+                        self.list
+                            .CopyBufferRegion(&to.buffer, at, &from.buffer, offset, len as u64)
+                    };
                 }
                 STATS[2].fetch_add(1, Ordering::Relaxed);
             }
             (None, Some((from, offset, _))) => unsafe {
-                self.list.CopyBufferRegion(&to.buffer, at, from, *offset, len as u64);
+                self.list
+                    .CopyBufferRegion(&to.buffer, at, from, *offset, len as u64);
             },
             (None, None) => return false,
         }
@@ -430,8 +465,18 @@ impl HostList {
         // SAFETY: an open list; live buffers, ranges inside them.
         unsafe {
             wait_for_all(host, &self.list);
-            self.list.CopyBufferRegion(&between, 0, &from.buffer, from.offset(src as u64), len as u64);
-            self.list.ResourceBarrier(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+            self.list.CopyBufferRegion(
+                &between,
+                0,
+                &from.buffer,
+                from.offset(src as u64),
+                len as u64,
+            );
+            self.list.ResourceBarrier(&[transition(
+                &between,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
             wait_for_all(host, &self.list);
         }
         Some(between)
@@ -452,7 +497,13 @@ mod tests {
     use crate::host::placed_is_titles_rule;
     use crate::shadow::Shadow;
 
-    fn placed(dst: usize, src: usize, len: usize, from: Option<usize>, backing: &mut [u8]) -> Placed {
+    fn placed(
+        dst: usize,
+        src: usize,
+        len: usize,
+        from: Option<usize>,
+        backing: &mut [u8],
+    ) -> Placed {
         Placed {
             dst,
             src,
@@ -464,7 +515,12 @@ mod tests {
 
     #[test]
     fn the_placed_title_rule() {
-        assert!(placed_is_titles_rule(16, false, || true, || panic!("the write history is not asked")));
+        assert!(placed_is_titles_rule(
+            16,
+            false,
+            || true,
+            || panic!("the write history is not asked")
+        ));
         for (len, declared, undeclared, landed, want) in [
             (16, false, true, true, true),
             (16, false, false, true, false),
@@ -509,7 +565,9 @@ mod tests {
             Some(upload.as_mut_ptr() as usize),
             &mut backing,
         );
-        let bytes = copy.prepare(true, false).expect("title memory took the copy");
+        let bytes = copy
+            .prepare(true, false)
+            .expect("title memory took the copy");
         assert_eq!(bytes, source);
         assert_eq!(upload, source);
         assert_eq!(destination, source);

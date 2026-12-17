@@ -89,7 +89,9 @@ pub(crate) fn xmem_snapshot() -> [u64; 5] {
 
 #[cfg(windows)]
 fn process_memory_bytes() -> (u64, u64) {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut c = PROCESS_MEMORY_COUNTERS {
         cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
@@ -126,8 +128,9 @@ pub(crate) fn log(_frames: f64) {
     }
 
     let (proc_priv, proc_ws) = process_memory_bytes();
-    let [vram_budget, vram_used, _, vram_shared] =
-        crate::host::made_host().and_then(|h| h.video_memory()).unwrap_or_default();
+    let [vram_budget, vram_used, _, vram_shared] = crate::host::made_host()
+        .and_then(|h| h.video_memory())
+        .unwrap_or_default();
 
     // [1] host.rs command allocator pool
     let (alloc_total, alloc_free) = crate::host::pooled_allocators();
@@ -145,7 +148,8 @@ pub(crate) fn log(_frames: f64) {
     // [8] & [9] xmem.rs sections / MEM_RESET alias skips
     let xmem = xmem_snapshot();
     // [10] memory.rs by-address 64 MiB arenas
-    let (arenas_tot, arenas_empty, arenas_bytes, arenas_used_bytes) = crate::memory::ram_census_stats();
+    let (arenas_tot, arenas_empty, arenas_bytes, arenas_used_bytes) =
+        crate::memory::ram_census_stats();
     // [11] pool.rs SetPrivateDataInterface failures
     let reclaim_fail = crate::pool::reclaim_fail_stats();
     // [12] panel.rs forgotten buffers

@@ -45,7 +45,8 @@ pub(crate) fn skip_on() -> bool {
 /// `VICTORY_SKIP_WC_COMPARE` not `0`).
 pub(crate) fn skip_compare() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    skip_on() && *ON.get_or_init(|| std::env::var_os("VICTORY_SKIP_WC_COMPARE").is_none_or(|v| v != "0"))
+    skip_on()
+        && *ON.get_or_init(|| std::env::var_os("VICTORY_SKIP_WC_COMPARE").is_none_or(|v| v != "0"))
 }
 
 /// The runtime gave the title `[at, at + len)` with the console's
@@ -121,7 +122,12 @@ pub(crate) fn whole(at: usize, len: usize) -> bool {
 
 /// Whether every 64 KiB piece covering `[from, to)` within `[copy_start, copy_start + copy_len)`
 /// lies wholly in write-combined/uncached memory; returns the piece-aligned byte count if so.
-pub(crate) fn skip_compare_span(copy_start: usize, copy_len: usize, from: usize, to: usize) -> Option<usize> {
+pub(crate) fn skip_compare_span(
+    copy_start: usize,
+    copy_len: usize,
+    from: usize,
+    to: usize,
+) -> Option<usize> {
     const PIECE: usize = 1 << 16;
     let copy_end = copy_start.saturating_add(copy_len);
     let lo = from.max(copy_start);
@@ -140,7 +146,10 @@ pub(crate) fn count(which: usize, n: u64) {
 
 /// For the landing line.
 pub(crate) fn log(frames: f64) {
-    let b: Vec<f64> = BYTES.iter().map(|b| b.swap(0, Ordering::Relaxed) as f64 / frames / (1 << 20) as f64).collect();
+    let b: Vec<f64> = BYTES
+        .iter()
+        .map(|b| b.swap(0, Ordering::Relaxed) as f64 / frames / (1 << 20) as f64)
+        .collect();
     if b[SCAN] == 0.0 && b[FETCH] == 0.0 && b[SKIPPED_COMPARE] == 0.0 {
         return;
     }
@@ -169,11 +178,20 @@ mod tests {
         let base = 0x7f00_1000_0000usize;
         title_memory_protection(base, 0x2_0000, 0x2404);
         // Wholly inside WC (unaligned copy inside WC region).
-        assert_eq!(skip_compare_span(base + 0x100, 0x1_0000, base + 0x200, base + 0x5000), Some(0x1_0000));
+        assert_eq!(
+            skip_compare_span(base + 0x100, 0x1_0000, base + 0x200, base + 0x5000),
+            Some(0x1_0000)
+        );
         // Straddling start before WC is not skipped.
-        assert_eq!(skip_compare_span(base - 0x1_0000, 0x3_0000, base - 0x100, base + 0x1000), None);
+        assert_eq!(
+            skip_compare_span(base - 0x1_0000, 0x3_0000, base - 0x100, base + 0x1000),
+            None
+        );
         // Inside WC piece of a mixed copy is skipped.
-        assert_eq!(skip_compare_span(base - 0x1_0000, 0x3_0000, base + 0x100, base + 0x2000), Some(0x1_0000));
+        assert_eq!(
+            skip_compare_span(base - 0x1_0000, 0x3_0000, base + 0x100, base + 0x2000),
+            Some(0x1_0000)
+        );
         title_memory_freed(base, base + 0x2_0000);
         assert_eq!(skip_compare_span(base, 0x2_0000, base, base + 0x1000), None);
     }

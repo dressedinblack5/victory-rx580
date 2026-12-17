@@ -74,7 +74,10 @@ pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
         // `wparam` high word: XBUTTON1 is Mouse4, XBUTTON2 is Mouse5.
         wm::WM_XBUTTONDOWN | wm::WM_XBUTTONUP => {
             let which = ((wparam >> 16) & 0xffff) as u16;
-            (if which == 2 { 6 } else { 5 }, message == wm::WM_XBUTTONDOWN)
+            (
+                if which == 2 { 6 } else { 5 },
+                message == wm::WM_XBUTTONDOWN,
+            )
         }
         _ => return false,
     };

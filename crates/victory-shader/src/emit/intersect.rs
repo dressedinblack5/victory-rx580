@@ -48,7 +48,13 @@ enum NodeAt {
     /// first 64 bytes and the node's byte in it ([`Lower::bvh_memory`]),
     /// the node's address, for the second half of a 128-byte node, and
     /// whether there is a copy.
-    Memory { handle: V, byte: V, low: V, high: V, mapped: V },
+    Memory {
+        handle: V,
+        byte: V,
+        low: V,
+        high: V,
+        mapped: V,
+    },
 }
 
 /// The ray operands, as floats.
@@ -322,7 +328,8 @@ impl<'a> Lower<'a> {
             let k3 = self.s.m.i32(3);
             let k6 = self.s.m.i32(6);
             let (b_lo, b_hi) = self.shift64_32(word0, base_high, k8, Bin::Shl);
-            let (p_lo, p_hi) = self.shift64_32(pointer, pointer_high.unwrap_or(zero), k3, Bin::LShr);
+            let (p_lo, p_hi) =
+                self.shift64_32(pointer, pointer_high.unwrap_or(zero), k3, Bin::LShr);
             let (p_lo, p_hi) = self.shift64_32(p_lo, p_hi, k6, Bin::Shl);
             let (lo, hi, _) = self.add64_32(b_lo, b_hi, p_lo, p_hi);
             return (lo, hi);

@@ -79,17 +79,17 @@ const POLL: Duration = Duration::from_millis(8);
 /// when unlocked) and I/J/K/L.
 /// Triggers: Mouse Left/Right when mouse-look is locked, plus U (LT) and C (RT).
 const FALLBACK_BUTTONS: [(u8, u32); 20] = [
-    (0x1B, MENU),           // Esc (Pause / Map)
-    (b'V', VIEW),           // V (Camera View / Select)
-    (0x0D, A),              // Enter (Accept / Sprint)
-    (0xA0, A),              // Left Shift (Sprint / Accept)
-    (0x08, B),              // Backspace (Back / Cancel)
-    (b'R', B),              // R (Reload / Back / Melee)
-    (0x20, X),              // Space (Jump / Climb)
-    (b'X', X),              // X
-    (b'F', Y),              // F (Enter/Exit Vehicle / Interact)
-    (b'Y', Y),              // Y
-    (0x26, UP),             // D-Pad arrows (Menu nav / Phone)
+    (0x1B, MENU), // Esc (Pause / Map)
+    (b'V', VIEW), // V (Camera View / Select)
+    (0x0D, A),    // Enter (Accept / Sprint)
+    (0xA0, A),    // Left Shift (Sprint / Accept)
+    (0x08, B),    // Backspace (Back / Cancel)
+    (b'R', B),    // R (Reload / Back / Melee)
+    (0x20, X),    // Space (Jump / Climb)
+    (b'X', X),    // X
+    (b'F', Y),    // F (Enter/Exit Vehicle / Interact)
+    (b'Y', Y),    // Y
+    (0x26, UP),   // D-Pad arrows (Menu nav / Phone)
     (0x28, DOWN),
     (0x25, LEFT),
     (0x27, RIGHT),
@@ -321,7 +321,10 @@ const LETTER_POSITIONS: [(u32, u8); 17] = [
 ];
 
 fn pad_key(key: &KeyState) -> u8 {
-    match LETTER_POSITIONS.iter().find(|(scan, _)| *scan == key.scan_code) {
+    match LETTER_POSITIONS
+        .iter()
+        .find(|(scan, _)| *scan == key.scan_code)
+    {
         Some(&(_, letter)) => letter,
         None if key.virtual_key.is_ascii_uppercase() => 0,
         None => key.virtual_key,
@@ -811,9 +814,15 @@ impl Hub {
                 overlay = PadOverlay::default();
             }
         }
-        let events = self
-            .state()
-            .poll(&self.devices, self.one_pad, pads, keys, mouse, mnk_pad, overlay);
+        let events = self.state().poll(
+            &self.devices,
+            self.one_pad,
+            pads,
+            keys,
+            mouse,
+            mnk_pad,
+            overlay,
+        );
         self.deliver(events);
     }
 
@@ -1278,7 +1287,10 @@ extern "system" fn unregister_callback(this: This, token: u64, timeout: u64) -> 
             return true;
         }
         state = match deadline {
-            None => hub.returned.wait(state).unwrap_or_else(PoisonError::into_inner),
+            None => hub
+                .returned
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner),
             Some(deadline) => {
                 let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                     return false;
@@ -1551,9 +1563,7 @@ mod host {
     use std::time::{Duration, Instant};
 
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        MAPVK_VK_TO_VSC_EX, MapVirtualKeyW,
-    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW};
     use windows_sys::Win32::UI::Input::XboxController::{
         XINPUT_GAMEPAD, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK,
         XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
@@ -1651,7 +1661,12 @@ mod host {
             let mut down = scripted();
             #[cfg(not(feature = "diagnostics"))]
             let mut down = Vec::new();
-            let held: Vec<u8> = self.keyboard.held(focused()).into_iter().filter(|vk| !down.contains(vk)).collect();
+            let held: Vec<u8> = self
+                .keyboard
+                .held(focused())
+                .into_iter()
+                .filter(|vk| !down.contains(vk))
+                .collect();
             down.extend(held);
             down.into_iter()
                 .map(|vk| KeyState {
@@ -1752,12 +1767,12 @@ mod host {
         use windows_sys::Win32::Foundation::HWND;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         use windows_sys::Win32::UI::Input::{
-            GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK,
-            RIM_TYPEKEYBOARD, RegisterRawInputDevices,
+            GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
+            RIDEV_INPUTSINK, RIM_TYPEKEYBOARD, RegisterRawInputDevices,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DispatchMessageW, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW, RI_KEY_BREAK, RI_KEY_E0,
-            WM_INPUT,
+            CreateWindowExW, DispatchMessageW, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW,
+            RI_KEY_BREAK, RI_KEY_E0, WM_INPUT,
         };
 
         /// Polls between askings about every key.
@@ -1776,7 +1791,9 @@ mod host {
 
         /// Every key the title is told of that is down, asked one by one.
         fn all_down() -> Vec<u8> {
-            (0..=0xFF_u8).filter(|&vk| counted(vk) && down(vk)).collect()
+            (0..=0xFF_u8)
+                .filter(|&vk| counted(vk) && down(vk))
+                .collect()
         }
 
         /// The key of a raw keyboard report: shift, control and alt by side.
@@ -1825,12 +1842,23 @@ mod host {
                 if window.is_null() {
                     return None;
                 }
-                let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
+                let device = RAWINPUTDEVICE {
+                    usUsagePage: 1,
+                    usUsage: 6,
+                    dwFlags: RIDEV_INPUTSINK,
+                    hwndTarget: window,
+                };
                 // SAFETY: one device description.
-                if unsafe { RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
+                if unsafe {
+                    RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32)
+                } == 0
+                {
                     return None;
                 }
-                Some(Raw { window: window as usize, thread: std::thread::current().id() })
+                Some(Raw {
+                    window: window as usize,
+                    thread: std::thread::current().id(),
+                })
             }
 
             /// Takes the reports that came, into `held`.
@@ -1838,7 +1866,10 @@ mod host {
                 // SAFETY: zeroed is a valid MSG.
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
                 // SAFETY: our window, on its thread.
-                while unsafe { PeekMessageW(&mut msg, self.window as HWND, WM_INPUT, WM_INPUT, PM_REMOVE) } != 0 {
+                while unsafe {
+                    PeekMessageW(&mut msg, self.window as HWND, WM_INPUT, WM_INPUT, PM_REMOVE)
+                } != 0
+                {
                     let mut input = RAWINPUT::default();
                     let mut size = size_of::<RAWINPUT>() as u32;
                     // SAFETY: the report the message names, into room for one.
@@ -1878,7 +1909,14 @@ mod host {
 
         impl Default for Keyboard {
             fn default() -> Keyboard {
-                Keyboard { raw: None, tried: false, held: [false; 256], was_focused: false, polls: 0, missed: 0 }
+                Keyboard {
+                    raw: None,
+                    tried: false,
+                    held: [false; 256],
+                    was_focused: false,
+                    polls: 0,
+                    missed: 0,
+                }
             }
         }
 
@@ -1896,7 +1934,15 @@ mod host {
             let raw = Raw::new().expect("a raw input window");
             let key = |flags| INPUT {
                 r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0x87, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: 0x87,
+                        wScan: 0,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
             };
             let mut held = [false; 256];
             // SAFETY: one input description.
@@ -1917,7 +1963,8 @@ mod host {
                 // Made on the thread that polls: the first poll is the
                 // starter's, the rest the polling thread's.
                 let here = std::thread::current().id();
-                if raw_on() && (!self.tried || self.raw.as_ref().is_some_and(|r| r.thread != here)) {
+                if raw_on() && (!self.tried || self.raw.as_ref().is_some_and(|r| r.thread != here))
+                {
                     self.tried = true;
                     self.raw = Raw::new();
                     self.was_focused = false;
@@ -1939,7 +1986,9 @@ mod host {
                     if self.was_focused && all.iter().any(|&vk| !self.held[usize::from(vk)]) {
                         self.missed += 1;
                         if self.missed >= 3 {
-                            tracing::warn!("keyboard: raw input missed keys; every key asked at every poll from now on");
+                            tracing::warn!(
+                                "keyboard: raw input missed keys; every key asked at every poll from now on"
+                            );
                             self.raw = None;
                         }
                     } else {
@@ -2361,7 +2410,11 @@ mod tests {
         assert_eq!(pad(hub).left_x, 1.0);
         // A pad is switched on, in any slot: its input arrives, beside the
         // keyboard's, and no device comes or goes.
-        host.lock().unwrap().pads[2] = Some(PadState { buttons: A, left_y: -0.5, ..Default::default() });
+        host.lock().unwrap().pads[2] = Some(PadState {
+            buttons: A,
+            left_y: -0.5,
+            ..Default::default()
+        });
         hub.poll();
         let p = pad(hub);
         assert_eq!((p.buttons, p.left_x, p.left_y), (A, 1.0, -0.5));
@@ -2432,7 +2485,16 @@ mod tests {
         let mut token = 0;
         let context = (&raw const hub.object).cast_mut().cast();
         assert_eq!(
-            register(&hub.object, std::ptr::null(), GAMEPAD_KIND, 1, 0, context, Some(slow), &mut token),
+            register(
+                &hub.object,
+                std::ptr::null(),
+                GAMEPAD_KIND,
+                1,
+                0,
+                context,
+                Some(slow),
+                &mut token
+            ),
             S_OK
         );
         host.lock().unwrap().pads[1] = Some(PadState::default());
@@ -2441,7 +2503,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let unregister = slot::<extern "system" fn(This, u64, u64) -> bool, _>(&hub.object, 0x68);
-        assert!(!unregister(&hub.object, token, 5000), "times out while it runs");
+        assert!(
+            !unregister(&hub.object, token, 5000),
+            "times out while it runs"
+        );
         let leave = std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(50));
             LEAVE.store(true, Ordering::SeqCst);

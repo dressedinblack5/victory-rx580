@@ -16,7 +16,10 @@
 //! into `victory-gpu::recomp_mem`, eliminating guesswork for GPU-only buffers and
 //! non-CPU-read textures.
 
-use std::sync::atomic::{AtomicUsize, Ordering::{Relaxed, Release}};
+use std::sync::atomic::{
+    AtomicUsize,
+    Ordering::{Relaxed, Release},
+};
 
 use super::{FunctionTarget, RecompStatus, STATS};
 
@@ -34,13 +37,13 @@ const FREE_HEAP2_WC_RVA: usize = 0x247_2ef0;
 const FREE_HEAP0_CACHED_RVA: usize = 0x0bf_ae70;
 
 pub(crate) const ALLOC_HEAP0OR2_PROLOGUE: &[u8] = &[
-    0x4d, 0x85, 0xc0, 0x74, 0x2d, 0xf6, 0xc1, 0x01, 0x74, 0x18, 0x49, 0x83,
-    0xc0, 0x7f, 0xb8, 0x80, 0x00, 0x00, 0x00, 0x49, 0x83, 0xe0, 0x80, 0x49,
+    0x4d, 0x85, 0xc0, 0x74, 0x2d, 0xf6, 0xc1, 0x01, 0x74, 0x18, 0x49, 0x83, 0xc0, 0x7f, 0xb8, 0x80,
+    0x00, 0x00, 0x00, 0x49, 0x83, 0xe0, 0x80, 0x49,
 ];
 
 pub(crate) const FREE_HEAP0OR2_PROLOGUE: &[u8] = &[
-    0x56, 0x53, 0x48, 0x83, 0xec, 0x28, 0x89, 0xcb, 0x48, 0x89, 0xd1, 0x48,
-    0x89, 0xd6, 0xe8, 0xbd, 0xa7, 0x36, 0x02, 0x84, 0xc0, 0x74, 0x07, 0x48,
+    0x56, 0x53, 0x48, 0x83, 0xec, 0x28, 0x89, 0xcb, 0x48, 0x89, 0xd1, 0x48, 0x89, 0xd6, 0xe8, 0xbd,
+    0xa7, 0x36, 0x02, 0x84, 0xc0, 0x74, 0x07, 0x48,
 ];
 
 /// Callbacks into `victory-gpu::recomp_mem` passed from `apps/victory`.
@@ -169,7 +172,12 @@ pub(crate) unsafe fn install(
         // SAFETY: delegated to caller.
         let check = unsafe { super::verify_target(base, size, target) };
         if check != RecompStatus::Done {
-            tracing::warn!(func = target.name, offset = format_args!("{:#x}", target.offset), ?check, "surgical recomp [mem]: target did not verify");
+            tracing::warn!(
+                func = target.name,
+                offset = format_args!("{:#x}", target.offset),
+                ?check,
+                "surgical recomp [mem]: target did not verify"
+            );
             return false;
         }
     }
@@ -182,10 +190,18 @@ pub(crate) unsafe fn install(
         // SAFETY: verified above, no thread executing title code yet.
         let status = unsafe { super::install_detour(base, size, pool, target) };
         if status != RecompStatus::Done {
-            tracing::warn!(func = target.name, ?status, "surgical recomp [mem]: failed installing detour");
+            tracing::warn!(
+                func = target.name,
+                ?status,
+                "surgical recomp [mem]: failed installing detour"
+            );
             return false;
         }
-        tracing::info!(func = target.name, offset = format_args!("{:#x}", target.offset), "surgical recomp [mem]: replaced");
+        tracing::info!(
+            func = target.name,
+            offset = format_args!("{:#x}", target.offset),
+            "surgical recomp [mem]: replaced"
+        );
     }
     true
 }
@@ -211,7 +227,9 @@ mod tests {
     #[test]
     fn alloc_and_free_route_to_heap0_heap2_and_invoke_callbacks() {
         use std::sync::atomic::{AtomicU8, AtomicU64};
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
 
         static LAST_ALLOC: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
         static LAST_ACCESS: AtomicU8 = AtomicU8::new(0xff);
@@ -251,7 +269,12 @@ mod tests {
 
         let img_size = 0x300_0000usize;
         unsafe {
-            let base = VirtualAlloc(std::ptr::null(), img_size, MEM_RESERVE, PAGE_EXECUTE_READWRITE) as usize;
+            let base = VirtualAlloc(
+                std::ptr::null(),
+                img_size,
+                MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as usize;
             assert_ne!(base, 0);
             for rva in [
                 ALLOC_HEAP2_WC_RVA,
@@ -261,7 +284,10 @@ mod tests {
                 FREE_HEAP0_CACHED_RVA,
             ] {
                 let page = (base + rva) & !0xfff;
-                assert!(!VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE).is_null());
+                assert!(
+                    !VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE)
+                        .is_null()
+                );
             }
 
             let put = |rva: usize, target: usize| {
@@ -270,7 +296,10 @@ mod tests {
             };
             put(ALLOC_HEAP2_WC_RVA, fake_alloc_h2 as *const () as usize);
             put(ALLOC_HEAP0_CACHED_RVA, fake_alloc_h0 as *const () as usize);
-            put(CHECK_SPECIAL_POOL_RVA, fake_check_special as *const () as usize);
+            put(
+                CHECK_SPECIAL_POOL_RVA,
+                fake_check_special as *const () as usize,
+            );
             put(FREE_HEAP2_WC_RVA, fake_free_h2 as *const () as usize);
             put(FREE_HEAP0_CACHED_RVA, fake_free_h0 as *const () as usize);
 

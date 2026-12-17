@@ -39,7 +39,10 @@ struct Ledger {
 static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
 
 fn with<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
-    f(LEDGER.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Ledger::default))
+    f(LEDGER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Ledger::default))
 }
 
 /// `text` with every run of digits as one `#`, at most 60 characters.
@@ -65,7 +68,9 @@ fn kind(text: &str) -> String {
 
 /// Counts `resource` under `text` until it goes.
 pub(crate) fn add(resource: &ID3D12Resource, text: &str) {
-    let Ok(object) = resource.cast::<ID3D12Object>() else { return };
+    let Ok(object) = resource.cast::<ID3D12Object>() else {
+        return;
+    };
     let raw = object.as_raw() as usize;
     // SAFETY: a live resource.
     let desc = unsafe { resource.GetDesc() };
@@ -74,7 +79,10 @@ pub(crate) fn add(resource: &ID3D12Resource, text: &str) {
     } else {
         crate::host::made_host()
             // SAFETY: a plain query.
-            .map_or(0, |h| unsafe { h.device.GetResourceAllocationInfo(0, &[desc]) }.SizeInBytes)
+            .map_or(
+                0,
+                |h| unsafe { h.device.GetResourceAllocationInfo(0, &[desc]) }.SizeInBytes,
+            )
     };
     if bytes == 0 || bytes == u64::MAX {
         return;
@@ -133,11 +141,19 @@ pub(crate) fn log(used: u64) {
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = crate::host::now_ms();
     let last = LAST.load(Ordering::Relaxed);
-    if now.saturating_sub(last) < 10_000 || LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if now.saturating_sub(last) < 10_000
+        || LAST
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     let (mut card, mut pc): (Vec<_>, Vec<_>) = with(|l| {
-        l.by_name.iter().filter(|(_, s)| s.count > 0).map(|((n, c), s)| (n.clone(), *c, *s)).partition(|(_, c, _)| *c)
+        l.by_name
+            .iter()
+            .filter(|(_, s)| s.count > 0)
+            .map(|((n, c), s)| (n.clone(), *c, *s))
+            .partition(|(_, c, _)| *c)
     });
     card.sort_by(|a, b| b.2.bytes.cmp(&a.2.bytes));
     pc.sort_by(|a, b| b.2.bytes.cmp(&a.2.bytes));
@@ -157,7 +173,11 @@ pub(crate) fn log(used: u64) {
         used.saturating_sub(card_total) >> 20,
         list(&card, 18)
     );
-    tracing::info!("VRAM ledger, in the PC's memory: {} MB named; largest: {}", total(&pc) >> 20, list(&pc, 8));
+    tracing::info!(
+        "VRAM ledger, in the PC's memory: {} MB named; largest: {}",
+        total(&pc) >> 20,
+        list(&pc, 8)
+    );
 }
 
 #[repr(C)]
@@ -170,9 +190,17 @@ struct Notice {
 struct Methods([*const (); 3]);
 // SAFETY: function addresses only.
 unsafe impl Sync for Methods {}
-static NOTICE: Methods = Methods([query as *const (), add_ref as *const (), release as *const ()]);
+static NOTICE: Methods = Methods([
+    query as *const (),
+    add_ref as *const (),
+    release as *const (),
+]);
 
-unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn query(
+    this: *mut c_void,
+    iid: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
     // SAFETY: COM's arguments.
     unsafe {
         if out.is_null() {
@@ -190,13 +218,21 @@ unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *
 
 unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
     // SAFETY: one of ours, alive while a reference to it is.
-    unsafe { (*this.cast::<Notice>()).references.fetch_add(1, Ordering::Relaxed) + 1 }
+    unsafe {
+        (*this.cast::<Notice>())
+            .references
+            .fetch_add(1, Ordering::Relaxed)
+            + 1
+    }
 }
 
 unsafe extern "system" fn release(this: *mut c_void) -> u32 {
     // SAFETY: as above; the last reference frees the box it was made as.
     unsafe {
-        let left = (*this.cast::<Notice>()).references.fetch_sub(1, Ordering::AcqRel) - 1;
+        let left = (*this.cast::<Notice>())
+            .references
+            .fetch_sub(1, Ordering::AcqRel)
+            - 1;
         if left == 0 {
             let notice = Box::from_raw(this.cast::<Notice>());
             gone(notice.object);
@@ -209,7 +245,11 @@ unsafe extern "system" fn release(this: *mut c_void) -> u32 {
 /// private data, released with it.
 fn watch(object: &ID3D12Object, raw: usize) {
     const KEY: GUID = GUID::from_u128(0x7e4b2a91_3c6d_4f08_a1b2_9d5e60c3f417);
-    let notice = Box::into_raw(Box::new(Notice { methods: &NOTICE.0, references: AtomicU32::new(1), object: raw }));
+    let notice = Box::into_raw(Box::new(Notice {
+        methods: &NOTICE.0,
+        references: AtomicU32::new(1),
+        object: raw,
+    }));
     // SAFETY: a COM object of ours with one reference, which this drops; the
     // object takes its own.
     unsafe {

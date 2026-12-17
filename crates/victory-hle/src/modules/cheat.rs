@@ -29,8 +29,8 @@
 //! GTA V / GTA 6 community research (offsets 0x1750, 0x1A80, 0x2340 relative
 //! to the ASAV magic, tried for all three copies).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether the cheat module is enabled at all.
 static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -122,10 +122,7 @@ fn patch_i32_mirrored(data: &mut Vec<u8>, pos: usize, value: i32) {
 fn blind_patch(data: &mut Vec<u8>, amount: i32) {
     // Find ASAV magic.
     let magic = b"ASAV";
-    let Some(asav_pos) = data
-        .windows(4)
-        .position(|w| w == magic)
-    else {
+    let Some(asav_pos) = data.windows(4).position(|w| w == magic) else {
         return;
     };
     // Known wallet offsets from community research (relative to ASAV magic start):
@@ -136,10 +133,8 @@ fn blind_patch(data: &mut Vec<u8>, amount: i32) {
         0x1748, 0x174C, // GTA V primary
         0x1750, 0x1754, // GTA V backup
         0x1A80, 0x1A84, // GTA 6 candidate 1
-        0x1A88, 0x1A8C,
-        0x2340, 0x2344, // GTA 6 candidate 2
-        0x2348, 0x234C,
-        0x2F00, 0x2F04, // GTA 6 candidate 3
+        0x1A88, 0x1A8C, 0x2340, 0x2344, // GTA 6 candidate 2
+        0x2348, 0x234C, 0x2F00, 0x2F04, // GTA 6 candidate 3
     ];
     let bytes = amount.to_le_bytes();
     for &off in candidate_offsets {
@@ -220,9 +215,7 @@ pub fn patch_blob(container_name: &str, blob_name: &str, data: &mut Vec<u8>) {
         let encrypted = looks_encrypted(data);
 
         if encrypted {
-            tracing::warn!(
-                "cheat: save blob appears encrypted; using blind wallet patch"
-            );
+            tracing::warn!("cheat: save blob appears encrypted; using blind wallet patch");
             blind_patch(data, amount);
         } else {
             // Scan for mirrored i32 pairs in plausible money range [0..2_000_000].

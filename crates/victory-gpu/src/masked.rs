@@ -76,7 +76,9 @@ impl Masked {
     /// whole words, [`WORDS`] at most), of the part at offset `at`; `None` if
     /// there is none.
     pub(crate) fn of(at: usize, title: &[u8], held: &[u8]) -> Option<Masked> {
-        assert!(title.len() == held.len() && title.len().is_multiple_of(4) && title.len() <= WORDS * 4);
+        assert!(
+            title.len() == held.len() && title.len().is_multiple_of(4) && title.len() <= WORDS * 4
+        );
         let mut mask = [0u32; WORDS / 32];
         let words = title.len() / 4;
         let mut w = 0;
@@ -91,7 +93,11 @@ impl Masked {
                 mask[i / 32] |= 1 << (i % 32);
             }
         }
-        mask.iter().any(|&m| m != 0).then_some(Masked { at, words: words as u32, mask })
+        mask.iter().any(|&m| m != 0).then_some(Masked {
+            at,
+            words: words as u32,
+            mask,
+        })
     }
 
     /// Its words that are the title's.
@@ -174,8 +180,19 @@ impl Masks {
     /// Adds to `out` the offsets in `[from, to)` that a fetch which ran
     /// behind the sends up to `fetched_after` may hold the card's old words
     /// at: those of masks not taken, and of masks taken by later sends.
-    pub(crate) fn near(&self, fetched_after: u64, from: usize, to: usize, out: &mut Vec<(usize, usize)>) {
-        for page in self.dirty.iter().chain(self.sent.iter().filter(|s| s.0 > fetched_after).flat_map(|s| s.1.iter())) {
+    pub(crate) fn near(
+        &self,
+        fetched_after: u64,
+        from: usize,
+        to: usize,
+        out: &mut Vec<(usize, usize)>,
+    ) {
+        for page in self.dirty.iter().chain(
+            self.sent
+                .iter()
+                .filter(|s| s.0 > fetched_after)
+                .flat_map(|s| s.1.iter()),
+        ) {
             page.runs_in(from, to, out);
         }
     }
@@ -210,7 +227,11 @@ mod tests {
             }
             let got = Masked::of(64, &bytes(&title), &bytes(&held));
             match got {
-                Some(m) => assert_eq!((m.at, m.words as usize, m.mask), (64, words, wanted), "{words} words"),
+                Some(m) => assert_eq!(
+                    (m.at, m.words as usize, m.mask),
+                    (64, words, wanted),
+                    "{words} words"
+                ),
                 None => assert!(wanted.iter().all(|&w| w == 0)),
             }
         }
@@ -225,10 +246,22 @@ mod tests {
         for i in [0usize, 1, 2, 5, 31, 32, 33, 100] {
             mask[i / 32] |= 1 << (i % 32);
         }
-        let page = Masked { at: 0x1000, words: 200, mask };
+        let page = Masked {
+            at: 0x1000,
+            words: 200,
+            mask,
+        };
         let mut out = Vec::new();
         page.runs_in(0, usize::MAX, &mut out);
-        assert_eq!(out, [(0x1000, 0x100c), (0x1014, 0x1018), (0x107c, 0x1088), (0x1190, 0x1194)]);
+        assert_eq!(
+            out,
+            [
+                (0x1000, 0x100c),
+                (0x1014, 0x1018),
+                (0x107c, 0x1088),
+                (0x1190, 0x1194)
+            ]
+        );
         out.clear();
         page.runs_in(0x1004, 0x1080, &mut out);
         assert_eq!(out, [(0x1004, 0x100c), (0x1014, 0x1018), (0x107c, 0x1080)]);

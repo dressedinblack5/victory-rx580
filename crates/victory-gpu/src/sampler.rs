@@ -133,7 +133,10 @@ fn forced_aniso() -> Option<u32> {
             .filter(|&v| v >= 2)
             .map(|v| v.clamp(2, 16));
         if let Some(aniso) = v {
-            tracing::info!(aniso, "material sampler anisotropy floor active (VICTORY_ANISO)");
+            tracing::info!(
+                aniso,
+                "material sampler anisotropy floor active (VICTORY_ANISO)"
+            );
         }
         v
     })
@@ -150,7 +153,10 @@ fn extra_mip_bias() -> f32 {
             .filter(|v| v.is_finite() && v.abs() > 1e-4)
             .map_or(0.0, |v| v.clamp(-3.0, 3.0));
         if v.abs() > 1e-4 {
-            tracing::info!(bias = v, "material sampler mip LOD bias active (VICTORY_MIP_BIAS)");
+            tracing::info!(
+                bias = v,
+                "material sampler mip LOD bias active (VICTORY_MIP_BIAS)"
+            );
         }
         v
     })
@@ -180,7 +186,11 @@ fn tune_fields(
         *max_anisotropy = (*max_anisotropy).max(floor).clamp(1, 16);
     }
     if bias.abs() > 1e-4 {
-        let base = if mip_lod_bias.is_finite() { *mip_lod_bias } else { 0.0 };
+        let base = if mip_lod_bias.is_finite() {
+            *mip_lod_bias
+        } else {
+            0.0
+        };
         *mip_lod_bias = (base + bias).clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX);
     }
 }

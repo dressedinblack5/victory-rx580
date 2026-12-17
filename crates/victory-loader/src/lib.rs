@@ -31,13 +31,13 @@ mod crash;
 pub mod descriptor_sites;
 pub mod frame_rate;
 pub mod prepare;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod profile;
 pub(crate) mod publish;
 #[cfg(windows)]
 pub mod recomp;
 pub mod resolution;
 pub mod resolve;
-#[cfg(all(windows, feature = "diagnostics"))]
-mod profile;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod stacks;
 #[cfg(windows)]
@@ -47,22 +47,22 @@ mod thunks;
 #[cfg(windows)]
 mod tls;
 #[cfg(windows)]
-pub mod write_sites;
-#[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub mod write_sites;
 
+#[cfg(all(windows, feature = "diagnostics"))]
+pub use crash::save_on_crash;
 #[cfg(windows)]
 pub use crash::{
     locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
 };
-#[cfg(all(windows, feature = "diagnostics"))]
-pub use crash::save_on_crash;
 pub use prepare::{PrepareError, PreparedImage, prepare};
+#[cfg(all(windows, feature = "diagnostics"))]
+pub use profile::profile_on_schedule;
 pub use resolve::{ImportResolver, Provenance, Resolution};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use stacks::{dump_stacks, dump_stacks_on_schedule};
-#[cfg(all(windows, feature = "diagnostics"))]
-pub use profile::profile_on_schedule;
 #[cfg(windows)]
 pub use threads::{disable_thread_calls, set_before_thread_shutdown};
 #[cfg(windows)]

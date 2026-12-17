@@ -90,7 +90,8 @@ static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None)
 
 /// For the memory lines: containers kept and their bytes, translations
 /// kept and the bytes of their host code. None of them is ever let go.
-static KEPT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static KEPT: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// What the shader table and the pipeline library keep in memory:
 /// containers and their bytes, translations and their bytes, the bytes of
@@ -125,9 +126,13 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                 hash: full.to_hex()[..16].to_owned(),
                 container: bytes.to_vec(),
                 #[cfg(windows)]
-                ambient: (stage == "compute").then(|| crate::ambient::role(bytes)).flatten(),
+                ambient: (stage == "compute")
+                    .then(|| crate::ambient::role(bytes))
+                    .flatten(),
                 #[cfg(windows)]
-                probe: crate::lightprobe::on().then(|| crate::lightprobe::role(bytes)).flatten(),
+                probe: crate::lightprobe::on()
+                    .then(|| crate::lightprobe::role(bytes))
+                    .flatten(),
                 #[cfg(windows)]
                 translated: OnceLock::new(),
             })
@@ -179,7 +184,10 @@ impl Shader {
                 }
                 if let Ok(t) = &done {
                     KEPT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    KEPT[3].fetch_add(t.host.dxil.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                    KEPT[3].fetch_add(
+                        t.host.dxil.len() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 }
                 match &done {
                     Ok(t) => {
@@ -239,7 +247,9 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
     let host = crate::shader_cache::host_shader(container)?;
     let stores = programs.is_empty() || programs.iter().any(stores);
     let threads = programs.iter().find_map(|p| match &p.io {
-        victory_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
+        victory_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => {
+            Some(cs.threads)
+        }
         _ => None,
     });
     let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
@@ -334,7 +344,8 @@ fn of_builder(shaders: &[Arc<Shader>]) -> bool {
 #[cfg(windows)]
 pub(crate) fn builder_quarantined(this: This) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    is_builder(this) && *ON.get_or_init(|| std::env::var_os("VICTORY_BVH_QUARANTINE").is_some_and(|v| v == "1"))
+    is_builder(this)
+        && *ON.get_or_init(|| std::env::var_os("VICTORY_BVH_QUARANTINE").is_some_and(|v| v == "1"))
 }
 
 /// Whether the title's pipeline `this` is one of the structure builder's.
@@ -351,7 +362,10 @@ pub(crate) fn builder_rests(why: &'static str) {
     b.rests = crate::frame::current() + 2;
     static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 {
-        tracing::warn!(why, "the ray-tracing structure builder rests for this frame and the next: its stages run all or none");
+        tracing::warn!(
+            why,
+            "the ray-tracing structure builder rests for this frame and the next: its stages run all or none"
+        );
     }
 }
 
@@ -370,7 +384,12 @@ pub(crate) fn builder_runs() -> bool {
     if b.whole {
         return true;
     }
-    let missing: Vec<String> = b.pipelines.iter().filter(|p| !make::now(p)).map(|p| make::hashes(p)).collect();
+    let missing: Vec<String> = b
+        .pipelines
+        .iter()
+        .filter(|p| !make::now(p))
+        .map(|p| make::hashes(p))
+        .collect();
     if !missing.is_empty() {
         b.off = b.pipelines.len();
         tracing::warn!(
@@ -431,8 +450,9 @@ fn stores_by_address(program: &victory_shader::NativeProgram) -> bool {
     };
     code.iter().any(|i| {
         matches!(i.encoding, Encoding::Flat | Encoding::Global)
-            && i.name()
-                .is_none_or(|n| (n.contains("store") || n.contains("atomic")) && !n.contains("scratch"))
+            && i.name().is_none_or(|n| {
+                (n.contains("store") || n.contains("atomic")) && !n.contains("scratch")
+            })
     })
 }
 
@@ -526,8 +546,7 @@ pub(crate) fn note_real_drop(this: This, fallback: &'static str) {
         "no pipeline set".to_owned()
     } else {
         let p = pipeline(this);
-        make::missing(&p.host)
-            .unwrap_or_else(|| format!("{fallback}: {}", make::hashes(&p.host)))
+        make::missing(&p.host).unwrap_or_else(|| format!("{fallback}: {}", make::hashes(&p.host)))
     };
     let mut map = REAL_DROPS.lock().unwrap_or_else(|e| e.into_inner());
     let entries = map.get_or_insert_with(HashMap::new);
@@ -558,13 +577,22 @@ fn parse_skip_hashes(value: &str) -> HashMap<String, u32> {
             continue;
         }
         if let Some(n) = line.strip_prefix('%') {
-            every = n.trim().parse().ok().filter(|n| (2..=15).contains(n)).unwrap_or(0);
+            every = n
+                .trim()
+                .parse()
+                .ok()
+                .filter(|n| (2..=15).contains(n))
+                .unwrap_or(0);
             continue;
         }
         let words = line.split(|c: char| !c.is_ascii_alphanumeric());
         for hash in words.filter(|w| w.len() == 16 && w.bytes().all(|b| b.is_ascii_hexdigit())) {
             let e = all.entry(hash.to_ascii_lowercase()).or_insert(every);
-            *e = if *e == 0 || every == 0 { 0 } else { every.max(*e) };
+            *e = if *e == 0 || every == 0 {
+                0
+            } else {
+                every.max(*e)
+            };
         }
     }
     all
@@ -583,7 +611,8 @@ static SKIPS_READ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 fn skips_read() -> u32 {
     static BEGUN: std::sync::Once = std::sync::Once::new();
     BEGUN.call_once(|| {
-        let mut fixed = parse_skip_hashes(&std::env::var("VICTORY_SKIP_PIPELINES").unwrap_or_default());
+        let mut fixed =
+            parse_skip_hashes(&std::env::var("VICTORY_SKIP_PIPELINES").unwrap_or_default());
         for (hash, every) in crate::hang_guard::banned() {
             fixed.entry(hash).or_insert(every);
         }
@@ -609,7 +638,10 @@ fn skips_read() -> u32 {
             prep::read_live(text);
             crate::switch::read_live(text);
             crate::cores::live_updated();
-            tracing::info!(shaders = all.len(), "draws and dispatches left out (VICTORY_SKIP_PIPELINES, VICTORY_SKIP_FILE)");
+            tracing::info!(
+                shaders = all.len(),
+                "draws and dispatches left out (VICTORY_SKIP_PIPELINES, VICTORY_SKIP_FILE)"
+            );
             *SKIPS.write().unwrap_or_else(|e| e.into_inner()) = Some(all);
             SKIPS_READ.fetch_add(1, std::sync::atomic::Ordering::Release);
         };
@@ -619,16 +651,20 @@ fn skips_read() -> u32 {
         };
         let mut last = std::fs::read_to_string(&file).unwrap_or_default();
         set(&last);
-        let watched = std::thread::Builder::new().name("victory-skips".to_owned()).spawn(move || {
-            loop {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                let Ok(text) = std::fs::read_to_string(&file) else { continue };
-                if text != last {
-                    set(&text);
-                    last = text;
+        let watched = std::thread::Builder::new()
+            .name("victory-skips".to_owned())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    let Ok(text) = std::fs::read_to_string(&file) else {
+                        continue;
+                    };
+                    if text != last {
+                        set(&text);
+                        last = text;
+                    }
                 }
-            }
-        });
+            });
         if let Err(e) = watched {
             tracing::warn!(error = %e, "the file of VICTORY_SKIP_FILE is not looked at again");
         }
@@ -655,7 +691,9 @@ pub(crate) fn any_shader_skipped_always(shaders: &[Arc<Shader>]) -> bool {
 fn skipped_shader(p: &Pipeline) -> Option<(&str, u32)> {
     let skips = SKIPS.read().unwrap_or_else(|e| e.into_inner());
     let skips = skips.as_ref()?;
-    p.shaders.iter().find_map(|shader| Some((shader.hash.as_str(), *skips.get(&shader.hash)?)))
+    p.shaders
+        .iter()
+        .find_map(|shader| Some((shader.hash.as_str(), *skips.get(&shader.hash)?)))
 }
 
 /// Strand-hair shaders (`VS_HairStrandGeometry` x6, `PS_HairStrandGBuffer` x2,
@@ -678,13 +716,14 @@ const STRAND_HAIR_SHADERS: [&str; 9] = [
 
 #[cfg(windows)]
 fn skip_strand_hair_on() -> bool {
-    if !crate::live_off!(crate::switch::LiveFlag::SkipStrandHair, "VICTORY_SKIP_STRAND_HAIR") {
+    if !crate::live_off!(
+        crate::switch::LiveFlag::SkipStrandHair,
+        "VICTORY_SKIP_STRAND_HAIR"
+    ) {
         return false;
     }
     static IS_NV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *IS_NV.get_or_init(|| {
-        crate::host::host().is_some_and(|h| crate::indirect::nvidia(&h.device))
-    })
+    *IS_NV.get_or_init(|| crate::host::host().is_some_and(|h| crate::indirect::nvidia(&h.device)))
 }
 
 /// Whether what `this` draws or dispatches is left out (see [`SKIPS`]) this
@@ -700,7 +739,10 @@ pub(crate) fn is_skipped(this: This) -> bool {
     let read = skips_read();
     if skip_strand_hair_on() {
         let p = pipeline(this);
-        if p.shaders.iter().any(|s| STRAND_HAIR_SHADERS.contains(&s.hash.as_str())) {
+        if p.shaders
+            .iter()
+            .any(|s| STRAND_HAIR_SHADERS.contains(&s.hash.as_str()))
+        {
             return true;
         }
     }
@@ -745,7 +787,10 @@ pub(crate) fn note_drop(this: This) {
 pub(crate) fn note_why(why: String) {
     crate::capture::op(0, || format!("DROPPED {why}"));
     let mut drops = DROPS.lock().unwrap_or_else(|e| e.into_inner());
-    *drops.get_or_insert_with(HashMap::new).entry(why).or_default() += 1;
+    *drops
+        .get_or_insert_with(HashMap::new)
+        .entry(why)
+        .or_default() += 1;
 }
 
 /// The drops counted since the last call, most first (diagnostics).
@@ -1035,13 +1080,23 @@ mod tests {
     #[test]
     fn skip_hashes_accepts_full_hashes_only() {
         assert!(super::parse_skip_hashes(" , ").is_empty());
-        let got = super::parse_skip_hashes("# aaaaaaaaaaaaaaaa
+        let got = super::parse_skip_hashes(
+            "# aaaaaaaaaaaaaaaa
  0123456789ABCDEF, 0123456789abcde, xyz
-0011223344556677,");
+0011223344556677,",
+        );
         assert_eq!(got.len(), 2);
-        assert_eq!((got.get("0123456789abcdef"), got.get("0011223344556677")), (Some(&0), Some(&0)));
-        let got = super::parse_skip_hashes("%2\n0123456789abcdef\n0011223344556677\n%0\n0011223344556677\n%4\n0123456789abcdef");
-        assert_eq!((got.get("0123456789abcdef"), got.get("0011223344556677")), (Some(&4), Some(&0)));
+        assert_eq!(
+            (got.get("0123456789abcdef"), got.get("0011223344556677")),
+            (Some(&0), Some(&0))
+        );
+        let got = super::parse_skip_hashes(
+            "%2\n0123456789abcdef\n0011223344556677\n%0\n0011223344556677\n%4\n0123456789abcdef",
+        );
+        assert_eq!(
+            (got.get("0123456789abcdef"), got.get("0011223344556677")),
+            (Some(&4), Some(&0))
+        );
     }
 
     use super::*;

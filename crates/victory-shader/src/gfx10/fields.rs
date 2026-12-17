@@ -645,9 +645,13 @@ impl Fields {
                 mv(d, dst);
                 mv(s, src);
             }
-            Fields::Ds { dst: d, addr, data, .. } => {
+            Fields::Ds {
+                dst: d, addr, data, ..
+            } => {
                 d.iter_mut().for_each(|o| mv(o, dst));
-                addr.iter_mut().chain(data.iter_mut()).for_each(|o| mv(o, src));
+                addr.iter_mut()
+                    .chain(data.iter_mut())
+                    .for_each(|o| mv(o, src));
             }
             Fields::Buffer { data, addr, .. } => {
                 data.iter_mut().for_each(|o| mv(o, dst));
@@ -657,9 +661,13 @@ impl Fields {
                 mv(data, dst);
                 addr.iter_mut().for_each(|o| mv(o, src));
             }
-            Fields::Flat { dst: d, addr, data, .. } => {
+            Fields::Flat {
+                dst: d, addr, data, ..
+            } => {
                 d.iter_mut().for_each(|o| mv(o, dst));
-                addr.iter_mut().chain(data.iter_mut()).for_each(|o| mv(o, src));
+                addr.iter_mut()
+                    .chain(data.iter_mut())
+                    .for_each(|o| mv(o, src));
             }
             Fields::Exp { src: s, .. } => s.iter_mut().flatten().for_each(|o| mv(o, src)),
             Fields::Sop { .. } | Fields::Sopp { .. } | Fields::Smem { .. } => {}

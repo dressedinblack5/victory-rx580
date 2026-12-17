@@ -760,12 +760,7 @@ fn raw_ui_norm(x: i32, y: i32, client_size: Option<(i32, i32)>) -> [f32; 2] {
     }
 }
 
-fn update_ui_cursor(
-    x: i32,
-    y: i32,
-    client_size: Option<(i32, i32)>,
-    mark_moved: bool,
-) -> [f32; 2] {
+fn update_ui_cursor(x: i32, y: i32, client_size: Option<(i32, i32)>, mark_moved: bool) -> [f32; 2] {
     let cur = if let Some((w, h)) = client_size
         && w > 0
         && h > 0
@@ -1176,7 +1171,10 @@ pub(super) fn effective_base_triggers(
     } else {
         fallback_for_seat(keys, seat)
     };
-    (base.left_trigger.max(overlay_lt), base.right_trigger.max(overlay_rt))
+    (
+        base.left_trigger.max(overlay_lt),
+        base.right_trigger.max(overlay_rt),
+    )
 }
 
 #[cfg(windows)]
@@ -1227,7 +1225,8 @@ fn notify_window_cursor(hwnd: windows_sys::Win32::Foundation::HWND) {
 /// not; mouse look still works, the cursor may leave the window. User 12-01:
 /// "make the mouse lock optional").
 fn mouse_clip() -> bool {
-    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("VICTORY_MOUSE_CLIP").is_none_or(|v| v != "0"));
+    static ON: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("VICTORY_MOUSE_CLIP").is_none_or(|v| v != "0"));
     *ON
 }
 

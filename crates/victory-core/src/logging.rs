@@ -79,7 +79,9 @@ pub fn init(default_level: &str) {
                     if ok {
                         return;
                     }
-                    eprintln!("victory: VICTORY_LOG_FILE={path} opened but logger already set; logging to stderr");
+                    eprintln!(
+                        "victory: VICTORY_LOG_FILE={path} opened but logger already set; logging to stderr"
+                    );
                 }
                 None => {
                     eprintln!("victory: cannot open VICTORY_LOG_FILE={path}; logging to stderr")
@@ -106,8 +108,8 @@ mod tests {
 
     #[test]
     fn file_writer_writes_lines() {
-        let path = std::env::temp_dir()
-            .join(format!("victory-log-test-{}.log", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("victory-log-test-{}.log", std::process::id()));
         let writer = file_writer(path.to_str().unwrap()).unwrap();
         {
             let mut w = writer.make_writer();

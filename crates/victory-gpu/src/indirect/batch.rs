@@ -40,7 +40,10 @@ pub(crate) const TIMES: u32 = 31;
 /// group (`VICTORY_INDIRECT_BATCH8=1` or live `@indirect_batch8=1`, default OFF).
 /// Ported from deVIant (`HANDOFF.md`: 107.80 -> 101.70 ms/frame).
 pub(crate) fn batch8_on() -> bool {
-    crate::live_off!(crate::switch::LiveFlag::IndirectBatch8, "VICTORY_INDIRECT_BATCH8")
+    crate::live_off!(
+        crate::switch::LiveFlag::IndirectBatch8,
+        "VICTORY_INDIRECT_BATCH8"
+    )
 }
 
 /// Whether emulated indirect mesh draws use `Record::MeshPacked` GPU bump
@@ -869,7 +872,14 @@ impl Table {
         s[..SOURCES].copy_from_slice(&sources);
         // SAFETY: the caller's.
         unsafe { at.cast::<u32>().write_volatile(0) };
-        Table { at: at as usize, base, sources: s, source_count: SOURCES, extended: false, ..Table::default() }
+        Table {
+            at: at as usize,
+            base,
+            sources: s,
+            source_count: SOURCES,
+            extended: false,
+            ..Table::default()
+        }
     }
 
     /// An extended 8-source table at `at` (supports `SOURCE_8` and `MESH_PACKED_KIND`).
@@ -884,7 +894,14 @@ impl Table {
                 p.add(i).write_volatile(0);
             }
         }
-        Table { at: at as usize, base, sources, source_count: SOURCES_8, extended: true, ..Table::default() }
+        Table {
+            at: at as usize,
+            base,
+            sources,
+            source_count: SOURCES_8,
+            extended: true,
+            ..Table::default()
+        }
     }
 
     /// Whether this table was opened with `SOURCE_8` (required for `MESH_PACKED_KIND`).
@@ -927,7 +944,9 @@ impl Table {
         if !self.extended {
             return None;
         }
-        let source = self.sources[..self.source_count].iter().position(|&s| s == id)? as u32;
+        let source = self.sources[..self.source_count]
+            .iter()
+            .position(|&s| s == id)? as u32;
         let offset = u32::try_from(offset).ok().filter(|o| o.is_multiple_of(4))?;
         offset.checked_add(12)?;
         let i = self.times.len() as u32;
@@ -935,7 +954,8 @@ impl Table {
             return None;
         }
         self.times.push(1);
-        let word0 = source | (super::MESH_PACKED_KIND << 4) | (3u32 << 8) | (u32::from(wave_reset) << 16);
+        let word0 =
+            source | (super::MESH_PACKED_KIND << 4) | (3u32 << 8) | (u32::from(wave_reset) << 16);
         let word3 = u32::from(vertices) | (u32::from(group_blocks) << 16);
         let dst_off = self.base + i * SLOT;
         // SAFETY: inside the table: fewer than `JOBS` jobs before it.
@@ -962,7 +982,9 @@ impl Table {
     /// [`Table::place`] with a job's last word ([`emu`]; 0 for every kind but
     /// an emulated mesh record's).
     pub(crate) fn place_emu(&mut self, id: u64, offset: u64, kind: u32, last: u32) -> Option<u64> {
-        let source = self.sources[..self.source_count].iter().position(|&s| s == id)? as u32;
+        let source = self.sources[..self.source_count]
+            .iter()
+            .position(|&s| s == id)? as u32;
         let offset = u32::try_from(offset).ok().filter(|o| o.is_multiple_of(4))?;
         offset.checked_add(words(kind)? * 4)?;
         let key = (source, offset, kind, last);
@@ -974,7 +996,13 @@ impl Table {
         {
             self.times[i as usize] += 1;
             // SAFETY: the job's own word of the table ([`Table::new`]).
-            unsafe { table.add(hdr_u32 + 4 * i as usize).write_volatile(job(source, kind, self.times[i as usize])) };
+            unsafe {
+                table.add(hdr_u32 + 4 * i as usize).write_volatile(job(
+                    source,
+                    kind,
+                    self.times[i as usize],
+                ))
+            };
             return Some(place(i));
         }
         let i = self.times.len() as u32;
@@ -1036,7 +1064,11 @@ pub(super) fn record_with(
             for r in targets {
                 pre.push(uav_barrier_for(r));
             }
-            pre.push(transition(dst, before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
+            pre.push(transition(
+                dst,
+                before,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            ));
             l.ResourceBarrier(&pre);
         } else {
             l.ResourceBarrier(&[
@@ -1095,7 +1127,11 @@ pub(super) fn record8_with(
             for r in targets {
                 pre.push(uav_barrier_for(r));
             }
-            pre.push(transition(dst, before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
+            pre.push(transition(
+                dst,
+                before,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            ));
             l.ResourceBarrier(&pre);
         } else {
             l.ResourceBarrier(&[

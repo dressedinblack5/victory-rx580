@@ -125,7 +125,8 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
                 };
                 let desc = adapter.GetDesc1()?;
                 let name = String::from_utf16_lossy(&desc.Description);
-                if !software(&desc) && adapter_matches(requested, index, name.trim_end_matches('\0'))
+                if !software(&desc)
+                    && adapter_matches(requested, index, name.trim_end_matches('\0'))
                 {
                     return create(Some(&adapter));
                 }
@@ -213,7 +214,11 @@ impl Host {
     /// The name of the adapter that actually created the device.
     pub fn adapter_name(&self) -> Option<String> {
         let desc = adapter_desc(&self.device).ok()?;
-        Some(String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned())
+        Some(
+            String::from_utf16_lossy(&desc.Description)
+                .trim_end_matches('\0')
+                .to_owned(),
+        )
     }
 
     /// Configures the shader translator's host capability targets from this device.
@@ -450,7 +455,10 @@ impl Host {
                 let message = buffer.as_mut_ptr().cast::<D3D12_MESSAGE>();
                 if queue.GetMessage(i, Some(message), &mut len).is_ok() {
                     let m = &*message;
-                    let bytes = std::slice::from_raw_parts(m.pDescription, m.DescriptionByteLength.saturating_sub(1));
+                    let bytes = std::slice::from_raw_parts(
+                        m.pDescription,
+                        m.DescriptionByteLength.saturating_sub(1),
+                    );
                     text.push_str(" | ");
                     text.push_str(&String::from_utf8_lossy(bytes));
                 }
@@ -523,9 +531,11 @@ impl Host {
                 pShaderBytecode: ps.as_ptr().cast(),
                 BytecodeLength: ps.len(),
             },
-            GS: gs.map_or(D3D12_SHADER_BYTECODE::default(), |gs| D3D12_SHADER_BYTECODE {
-                pShaderBytecode: gs.as_ptr().cast(),
-                BytecodeLength: gs.len(),
+            GS: gs.map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
+                D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: gs.as_ptr().cast(),
+                    BytecodeLength: gs.len(),
+                }
             }),
             SampleMask: u32::MAX,
             RasterizerState: D3D12_RASTERIZER_DESC {
@@ -1697,7 +1707,10 @@ impl Host {
                 .map_err(|e| {
                     let msg = err_blob
                         .map(|b| {
-                            std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())
+                            std::slice::from_raw_parts(
+                                b.GetBufferPointer().cast::<u8>(),
+                                b.GetBufferSize(),
+                            )
                         })
                         .map(|s| String::from_utf8_lossy(s).into_owned())
                         .unwrap_or_default();
@@ -1707,7 +1720,10 @@ impl Host {
             let root: ID3D12RootSignature = dev
                 .CreateRootSignature(
                     0,
-                    std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()),
+                    std::slice::from_raw_parts(
+                        blob.GetBufferPointer().cast::<u8>(),
+                        blob.GetBufferSize(),
+                    ),
                 )
                 .map_err(err)?;
             let pso_desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -1718,9 +1734,8 @@ impl Host {
                 },
                 ..Default::default()
             };
-            let pso: ID3D12PipelineState = dev
-                .CreateComputePipelineState(&pso_desc)
-                .map_err(err)?;
+            let pso: ID3D12PipelineState =
+                dev.CreateComputePipelineState(&pso_desc).map_err(err)?;
             let make = |heap: D3D12_HEAP_TYPE, desc: &D3D12_RESOURCE_DESC, state| {
                 let mut r: Option<ID3D12Resource> = None;
                 dev.CreateCommittedResource(
@@ -1753,7 +1768,10 @@ impl Host {
             };
             let out_uav = make(
                 D3D12_HEAP_TYPE_DEFAULT,
-                &buffer(out_bytes.max(16), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),
+                &buffer(
+                    out_bytes.max(16),
+                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                ),
                 D3D12_RESOURCE_STATE_COMMON,
             )?;
             let meta_uav = make(
@@ -1897,9 +1915,8 @@ impl Host {
                 },
                 ..Default::default()
             };
-            let pso: ID3D12PipelineState = dev
-                .CreateComputePipelineState(&pso_desc)
-                .map_err(err)?;
+            let pso: ID3D12PipelineState =
+                dev.CreateComputePipelineState(&pso_desc).map_err(err)?;
             let make = |heap: D3D12_HEAP_TYPE, size: u64, rflags, state| {
                 let desc = D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -1907,14 +1924,20 @@ impl Host {
                     Height: 1,
                     DepthOrArraySize: 1,
                     MipLevels: 1,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                     Flags: rflags,
                     ..Default::default()
                 };
                 let mut r: Option<ID3D12Resource> = None;
                 dev.CreateCommittedResource(
-                    &D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() },
+                    &D3D12_HEAP_PROPERTIES {
+                        Type: heap,
+                        ..Default::default()
+                    },
                     D3D12_HEAP_FLAG_NONE,
                     &desc,
                     state,

@@ -462,7 +462,10 @@ impl Module {
                 if incoming.iter().all(|&(_, from)| self.follow(from) == from) {
                     continue;
                 }
-                let settled = incoming.iter().map(|&(v, from)| (v, self.follow(from))).collect();
+                let settled = incoming
+                    .iter()
+                    .map(|&(v, from)| (v, self.follow(from)))
+                    .collect();
                 self.insts[p].op = Op::Phi(settled);
             }
         }

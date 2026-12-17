@@ -111,7 +111,11 @@ pub(crate) const LATE_ROUNDS: usize = 8;
 
 /// The lane waited `ns` for the heaps' records; `on`: with the switch.
 pub(crate) fn heaps_waited(ns: u64, on: bool) {
-    let (time, count) = if on { (HEAPS_NS_ON, HEAPS_ON) } else { (HEAPS_NS_OFF, HEAPS_OFF) };
+    let (time, count) = if on {
+        (HEAPS_NS_ON, HEAPS_ON)
+    } else {
+        (HEAPS_NS_OFF, HEAPS_OFF)
+    };
     STATS[time].fetch_add(ns, Relaxed);
     STATS[count].fetch_add(1, Relaxed);
 }

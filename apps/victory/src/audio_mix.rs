@@ -36,8 +36,8 @@ const SITES: &[Sites] = &[Sites {
     bytes: [0x0F, 0x84, 0xAE, 0x05, 0x00, 0x00],
     tail: 0x526_7C7F,
     tail_bytes: [
-        0x48, 0x89, 0xF9, 0x48, 0x81, 0xC4, 0x68, 0x04, 0x00, 0x00, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5C, 0x41, 0x5D, 0x41,
-        0x5E, 0x41, 0x5F, 0xC5, 0xF8, 0x77, 0xE9, 0x13, 0x5E, 0xB3, 0xFF,
+        0x48, 0x89, 0xF9, 0x48, 0x81, 0xC4, 0x68, 0x04, 0x00, 0x00, 0x5B, 0x5D, 0x5F, 0x5E, 0x41,
+        0x5C, 0x41, 0x5D, 0x41, 0x5E, 0x41, 0x5F, 0xC5, 0xF8, 0x77, 0xE9, 0x13, 0x5E, 0xB3, 0xFF,
     ],
 }];
 
@@ -63,22 +63,33 @@ pub fn apply(image: &mut PreparedImage, blake3_hex: &str) {
         println!("audio mix      lock leak left as is (VICTORY_AUDIO_MIX_UNLOCK=0)");
         return;
     }
-    let Some(s) = SITES.iter().find(|s| s.blake3.eq_ignore_ascii_case(blake3_hex)) else {
-        println!("audio mix      no sites for this build: without a playback device the title's audio stalls");
+    let Some(s) = SITES
+        .iter()
+        .find(|s| s.blake3.eq_ignore_ascii_case(blake3_hex))
+    else {
+        println!(
+            "audio mix      no sites for this build: without a playback device the title's audio stalls"
+        );
         return;
     };
     let Some(new) = s.patched() else { return };
     match bytes_at(image, s.tail, s.tail_bytes.len()) {
         Some(tail) if tail == s.tail_bytes => {}
         found => {
-            println!("audio mix      not patched: unlocking exit at {:#x} is {found:02x?}", s.tail);
+            println!(
+                "audio mix      not patched: unlocking exit at {:#x} is {found:02x?}",
+                s.tail
+            );
             return;
         }
     }
     match bytes_at(image, s.rva, 6) {
         Some(code) if code == s.bytes => {
             code.copy_from_slice(&new);
-            println!("audio mix      early return at {:#x} gives the stream lock back (larp 18229595)", s.rva);
+            println!(
+                "audio mix      early return at {:#x} gives the stream lock back (larp 18229595)",
+                s.rva
+            );
         }
         found => println!("audio mix      not patched: {:#x} is {found:02x?}", s.rva),
     }
@@ -93,11 +104,17 @@ mod tests {
         for s in SITES {
             let next = s.rva as i64 + 6;
             let old = i32::from_le_bytes(s.bytes[2..].try_into().unwrap()) as i64;
-            assert!(next + old > s.tail as i64, "the plain epilogue follows the unlocking exit");
+            assert!(
+                next + old > s.tail as i64,
+                "the plain epilogue follows the unlocking exit"
+            );
             let new = s.patched().unwrap();
             let rel = i32::from_le_bytes(new[2..].try_into().unwrap()) as i64;
             assert_eq!(next + rel, s.tail as i64);
         }
-        assert_eq!(SITES[0].patched(), Some([0x0F, 0x84, 0x32, 0x05, 0x00, 0x00]));
+        assert_eq!(
+            SITES[0].patched(),
+            Some([0x0F, 0x84, 0x32, 0x05, 0x00, 0x00])
+        );
     }
 }

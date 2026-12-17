@@ -204,7 +204,11 @@ fn start_worker(shared: &Arc<Shared>) -> Option<(mpsc::Sender<Work>, std::thread
 
 /// Carries a command out and queues its result.
 fn carry_out(shared: &Shared, work: Work) {
-    let Work { mut result, channels, process: command } = work;
+    let Work {
+        mut result,
+        channels,
+        process: command,
+    } = work;
     let id = result.id;
     {
         let mut decoders = shared.decoders.lock().unwrap_or_else(|e| e.into_inner());
@@ -240,7 +244,12 @@ fn carry_out(shared: &Shared, work: Work) {
             _ => unreachable!("refused when queued"),
         }
     }
-    shared.state.lock().unwrap_or_else(|e| e.into_inner()).results.push_back(result);
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .results
+        .push_back(result);
     if id.options & SIGNAL != 0 && !shared.event.is_null() {
         // SAFETY: our event.
         unsafe { SetEvent(shared.event) };
@@ -313,8 +322,18 @@ pub extern "system" fn XApuConnect(
             dequeued: 0,
         }),
     });
-    let worker = if opus_async() { start_worker(&shared) } else { None };
-    let connection = Box::new(Connection { memory, layout, per_stream: input.commands_per_stream, shared, worker });
+    let worker = if opus_async() {
+        start_worker(&shared)
+    } else {
+        None
+    };
+    let connection = Box::new(Connection {
+        memory,
+        layout,
+        per_stream: input.commands_per_stream,
+        shared,
+        worker,
+    });
     // SAFETY: checked non-null.
     unsafe {
         output.write(ConnectOutput {
@@ -391,14 +410,19 @@ pub extern "system" fn XApuEnqueueCommand(
         0
     };
     // SAFETY: a process command is this struct.
-    let process = (id.kind == PROCESS).then(|| unsafe { command.cast::<Process>().read_unaligned() });
+    let process =
+        (id.kind == PROCESS).then(|| unsafe { command.cast::<Process>().read_unaligned() });
     state.queued[stream] += 1;
     state.commands = state.commands.wrapping_add(1);
     if !total.is_null() {
         // SAFETY: optional out parameter.
         unsafe { total.write(state.commands) };
     }
-    let work = Work { result, channels, process };
+    let work = Work {
+        result,
+        channels,
+        process,
+    };
     match &connection.worker {
         // (Sent with the lock held: the order of two threads' commands is
         // the order they were counted in. A worker that died carries out

@@ -14,7 +14,10 @@
 //! bitmap (`VICTORY_RECOMP_SKIP_SAME`).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::atomic::{
+    AtomicBool, AtomicPtr, AtomicU8, AtomicU64, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 use super::{FunctionTarget, RecompStatus};
 
@@ -53,28 +56,28 @@ const DESC_STRIDE_RVA: usize = 0x75e_7000;
 const DEVICE_PTR_RVA: usize = 0x875_9d00;
 
 pub(crate) const GFX_PROLOGUE: &[u8] = &[
-    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
-    0x48, 0x83, 0xec, 0x28, 0x80, 0x7a, 0x0b, 0x00, 0x4c, 0x89, 0xc6, 0x48,
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28,
+    0x80, 0x7a, 0x0b, 0x00, 0x4c, 0x89, 0xc6, 0x48,
 ];
 
 pub(crate) const CMP_PROLOGUE: &[u8] = &[
-    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
-    0x48, 0x83, 0xec, 0x28, 0x80, 0x7a, 0x0b, 0x00, 0x4c, 0x8d, 0xa9, 0x00,
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28,
+    0x80, 0x7a, 0x0b, 0x00, 0x4c, 0x8d, 0xa9, 0x00,
 ];
 
 pub(crate) const COPY_SRV_PROLOGUE: &[u8] = &[
-    0x48, 0x83, 0xec, 0x28, 0x4d, 0x85, 0xc0, 0x74, 0x44, 0x8b, 0x02, 0x49,
-    0x83, 0xc0, 0x18, 0xba, 0x10, 0x0a, 0x00, 0x00,
+    0x48, 0x83, 0xec, 0x28, 0x4d, 0x85, 0xc0, 0x74, 0x44, 0x8b, 0x02, 0x49, 0x83, 0xc0, 0x18, 0xba,
+    0x10, 0x0a, 0x00, 0x00,
 ];
 
 pub(crate) const COPY_CBV_PROLOGUE: &[u8] = &[
-    0x48, 0x83, 0xec, 0x28, 0x49, 0x8d, 0x40, 0x38, 0x4d, 0x85, 0xc0, 0x4c,
-    0x8d, 0x05, 0x96, 0x49, 0x61, 0x02, 0x4c, 0x0f,
+    0x48, 0x83, 0xec, 0x28, 0x49, 0x8d, 0x40, 0x38, 0x4d, 0x85, 0xc0, 0x4c, 0x8d, 0x05, 0x96, 0x49,
+    0x61, 0x02, 0x4c, 0x0f,
 ];
 
 pub(crate) const COPY_UAV_PROLOGUE: &[u8] = &[
-    0x48, 0x83, 0xec, 0x28, 0x4d, 0x85, 0xc0, 0x74, 0x44, 0x8b, 0x02, 0x49,
-    0x83, 0xc0, 0x18, 0xba, 0x10, 0x0a, 0x00, 0x00,
+    0x48, 0x83, 0xec, 0x28, 0x4d, 0x85, 0xc0, 0x74, 0x44, 0x8b, 0x02, 0x49, 0x83, 0xc0, 0x18, 0xba,
+    0x10, 0x0a, 0x00, 0x00,
 ];
 
 /// Context layout differences between graphics and compute descriptor-table
@@ -143,7 +146,8 @@ fn init_seen_for(start: u64, len: u64) -> *const AtomicU64 {
     }
     let slots = (len / 32) as usize;
     let words_len = slots.div_ceil(64).max(1);
-    let leaked: &'static [AtomicU64] = Box::leak((0..words_len).map(|_| AtomicU64::new(0)).collect());
+    let leaked: &'static [AtomicU64] =
+        Box::leak((0..words_len).map(|_| AtomicU64::new(0)).collect());
     let ptr = leaked.as_ptr().cast_mut();
     SEEN_WORDS.store(ptr, Release);
     SEEN_LEN.store(len, Release);
@@ -185,7 +189,13 @@ fn load_heap_view(skip_same: bool) -> Option<HeapView> {
     } else {
         std::ptr::null()
     };
-    Some(HeapView { start, len, slots, chunks, seen })
+    Some(HeapView {
+        start,
+        len,
+        slots,
+        chunks,
+        seen,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +328,11 @@ unsafe fn write_32_cbv_in_heap(dst: *mut u8, src: *const u8, heap: HeapView) -> 
 }
 
 #[inline(always)]
-unsafe fn write_32_cbv_checked(dst: *mut u8, src: *const u8, heap: Option<HeapView>) -> (bool, bool) {
+unsafe fn write_32_cbv_checked(
+    dst: *mut u8,
+    src: *const u8,
+    heap: Option<HeapView>,
+) -> (bool, bool) {
     if let Some(h) = heap {
         let off = (dst as u64).wrapping_sub(h.start);
         if off < h.len {
@@ -551,7 +565,14 @@ unsafe fn fill_descriptor_table(
             }
         }
 
-        record_local(u64::from(is_gfx), u64::from(!is_gfx), 0, written, skipped, cbv_elided);
+        record_local(
+            u64::from(is_gfx),
+            u64::from(!is_gfx),
+            0,
+            written,
+            skipped,
+            cbv_elided,
+        );
     }
 }
 
@@ -570,12 +591,20 @@ pub(crate) unsafe fn fill_compute_direct(ctx: *mut u8, layout: *const u8, table_
 }
 
 /// Replacement for `vic_FillGraphicsDescriptorTable` (`+0x4d9efd0`).
-unsafe extern "win64" fn recomp_gfx_table_fill(ctx: *mut u8, layout: *const u8, table_dst: *mut u8) {
+unsafe extern "win64" fn recomp_gfx_table_fill(
+    ctx: *mut u8,
+    layout: *const u8,
+    table_dst: *mut u8,
+) {
     unsafe { fill_graphics_direct(ctx, layout, table_dst) };
 }
 
 /// Replacement for `vic_FillComputeDescriptorTable` (`+0x4eec8e0`).
-unsafe extern "win64" fn recomp_cmp_table_fill(ctx: *mut u8, layout: *const u8, table_dst: *mut u8) {
+unsafe extern "win64" fn recomp_cmp_table_fill(
+    ctx: *mut u8,
+    layout: *const u8,
+    table_dst: *mut u8,
+) {
     unsafe { fill_compute_direct(ctx, layout, table_dst) };
 }
 
@@ -605,7 +634,11 @@ unsafe fn copy_gated_record(dst: *mut u8, src: *const u8, base: usize) {
 }
 
 /// Replacement for `vic_CopySrvRecordGated` (`+0x4fd2b50`).
-unsafe extern "win64" fn recomp_copy_srv_gated(table: *mut u8, entry_ptr: *const u32, obj: *const u8) {
+unsafe extern "win64" fn recomp_copy_srv_gated(
+    table: *mut u8,
+    entry_ptr: *const u32,
+    obj: *const u8,
+) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: verified against `+0x4fd2b50`.
     unsafe {
@@ -624,7 +657,11 @@ unsafe extern "win64" fn recomp_copy_srv_gated(table: *mut u8, entry_ptr: *const
 }
 
 /// Replacement for `vic_CopyUavRecordGated` (`+0x4fd2c60`).
-unsafe extern "win64" fn recomp_copy_uav_gated(table: *mut u8, entry_ptr: *const u32, obj: *const u8) {
+unsafe extern "win64" fn recomp_copy_uav_gated(
+    table: *mut u8,
+    entry_ptr: *const u32,
+    obj: *const u8,
+) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: verified against `+0x4fd2c60`.
     unsafe {
@@ -700,7 +737,12 @@ pub(crate) unsafe fn install(
         // SAFETY: delegated to caller.
         let check = unsafe { super::verify_target(base, size, target) };
         if check != RecompStatus::Done {
-            tracing::warn!(func = target.name, offset = format_args!("{:#x}", target.offset), ?check, "surgical recomp [tables]: primary target did not verify");
+            tracing::warn!(
+                func = target.name,
+                offset = format_args!("{:#x}", target.offset),
+                ?check,
+                "surgical recomp [tables]: primary target did not verify"
+            );
             return (false, 0);
         }
     }
@@ -713,10 +755,18 @@ pub(crate) unsafe fn install(
         // SAFETY: verified above, no thread executing title code yet.
         let status = unsafe { super::install_detour(base, size, pool, target) };
         if status != RecompStatus::Done {
-            tracing::warn!(func = target.name, ?status, "surgical recomp [tables]: failed installing primary detour");
+            tracing::warn!(
+                func = target.name,
+                ?status,
+                "surgical recomp [tables]: failed installing primary detour"
+            );
             return (false, 0);
         }
-        tracing::info!(func = target.name, offset = format_args!("{:#x}", target.offset), "surgical recomp [tables]: replaced");
+        tracing::info!(
+            func = target.name,
+            offset = format_args!("{:#x}", target.offset),
+            "surgical recomp [tables]: replaced"
+        );
     }
     ACTIVE.store(true, Release);
 
@@ -747,9 +797,17 @@ pub(crate) unsafe fn install(
         let status = unsafe { super::install_detour(base, size, pool, target) };
         if status == RecompStatus::Done {
             persistent_done += 1;
-            tracing::info!(func = target.name, offset = format_args!("{:#x}", target.offset), "surgical recomp [tables]: replaced");
+            tracing::info!(
+                func = target.name,
+                offset = format_args!("{:#x}", target.offset),
+                "surgical recomp [tables]: replaced"
+            );
         } else {
-            tracing::warn!(func = target.name, ?status, "surgical recomp [tables]: persistent target left untouched");
+            tracing::warn!(
+                func = target.name,
+                ?status,
+                "surgical recomp [tables]: persistent target left untouched"
+            );
         }
     }
 
@@ -849,8 +907,20 @@ mod tests {
         let srv_rec = [0x11u8; 32];
         let uav_rec = [0x22u8; 32];
         let cbv_rec = [0x33u8; 32];
-        let null_srv_recs = [[0x40u8; 32], [0x41u8; 32], [0x42u8; 32], [0x43u8; 32], [0x44u8; 32]];
-        let null_uav_recs = [[0x50u8; 32], [0x51u8; 32], [0x52u8; 32], [0x53u8; 32], [0x54u8; 32]];
+        let null_srv_recs = [
+            [0x40u8; 32],
+            [0x41u8; 32],
+            [0x42u8; 32],
+            [0x43u8; 32],
+            [0x44u8; 32],
+        ];
+        let null_uav_recs = [
+            [0x50u8; 32],
+            [0x51u8; 32],
+            [0x52u8; 32],
+            [0x53u8; 32],
+            [0x54u8; 32],
+        ];
         let null_cbv_rec = [0x66u8; 32];
 
         // Fake resource objects: SRV/UAV descriptor ptr at +0x18, CBV at +0x38.
@@ -863,9 +933,12 @@ mod tests {
 
         // Place object pointers into ctx at slot 3 (SRV), slot 4 (UAV), slot 5 (CBV).
         unsafe {
-            *(ctx.wrapping_sub(GFX_LAYOUT.srv_ptr_sub).add(3 * 8) as *mut *mut u8) = srv_obj.as_mut_ptr().cast();
-            *(ctx.wrapping_sub(GFX_LAYOUT.uav_ptr_sub).add(4 * 8) as *mut *mut u8) = uav_obj.as_mut_ptr().cast();
-            *(ctx.wrapping_sub(GFX_LAYOUT.cbv_ptr_sub).add(5 * 8) as *mut *mut u8) = cbv_obj.as_mut_ptr().cast();
+            *(ctx.wrapping_sub(GFX_LAYOUT.srv_ptr_sub).add(3 * 8) as *mut *mut u8) =
+                srv_obj.as_mut_ptr().cast();
+            *(ctx.wrapping_sub(GFX_LAYOUT.uav_ptr_sub).add(4 * 8) as *mut *mut u8) =
+                uav_obj.as_mut_ptr().cast();
+            *(ctx.wrapping_sub(GFX_LAYOUT.cbv_ptr_sub).add(5 * 8) as *mut *mut u8) =
+                cbv_obj.as_mut_ptr().cast();
         }
 
         // Fake globals buffer matching NULL_* offsets relative to a synthetic base.
@@ -894,7 +967,9 @@ mod tests {
     fn fill_descriptor_table_end_to_end_with_resolve_r9_and_marks() {
         let _guard = GLOBAL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::atomic::AtomicUsize;
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
 
         static RESOLVED_SRV_OBJ: [u8; 64] = [0u8; 64];
         static RESOLVED_SRV_DESC: [u8; 32] = [0x99u8; 32];
@@ -904,14 +979,24 @@ mod tests {
         static SRV_OBJ_PTR: AtomicUsize = AtomicUsize::new(0);
         static CBV_OBJ_PTR: AtomicUsize = AtomicUsize::new(0);
 
-        extern "win64" fn fake_resolve_srv(base_ctx: *mut u8, slot: usize, old: *mut u8, dirty_sz: usize) -> *mut u8 {
+        extern "win64" fn fake_resolve_srv(
+            base_ctx: *mut u8,
+            slot: usize,
+            old: *mut u8,
+            dirty_sz: usize,
+        ) -> *mut u8 {
             SAW_SRV_ARGS[0].store(base_ctx as usize, Relaxed);
             SAW_SRV_ARGS[1].store(slot, Relaxed);
             SAW_SRV_ARGS[2].store(old as usize, Relaxed);
             SAW_SRV_ARGS[3].store(dirty_sz, Relaxed);
             SRV_OBJ_PTR.load(Relaxed) as *mut u8
         }
-        extern "win64" fn fake_resolve_cbv(base_ctx: *mut u8, slot: usize, old: *mut u8, dirty_sz: usize) -> *mut u8 {
+        extern "win64" fn fake_resolve_cbv(
+            base_ctx: *mut u8,
+            slot: usize,
+            old: *mut u8,
+            dirty_sz: usize,
+        ) -> *mut u8 {
             SAW_CBV_ARGS[0].store(base_ctx as usize, Relaxed);
             SAW_CBV_ARGS[1].store(slot, Relaxed);
             SAW_CBV_ARGS[2].store(old as usize, Relaxed);
@@ -924,7 +1009,12 @@ mod tests {
         // resolve thunks + null tables via `MEM_RESERVE` + targeted `MEM_COMMIT`.
         let img_size = 0x800_0000usize;
         unsafe {
-            let base = VirtualAlloc(std::ptr::null(), img_size, MEM_RESERVE, PAGE_EXECUTE_READWRITE) as usize;
+            let base = VirtualAlloc(
+                std::ptr::null(),
+                img_size,
+                MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as usize;
             assert_ne!(base, 0);
             let commit = |rva: usize| {
                 let page = (base + rva) & !0xfff;
@@ -938,12 +1028,32 @@ mod tests {
             // Install 14-byte tail jumps at RESOLVE_GFX_SRV_RVA and RESOLVE_GFX_CBV_RVA.
             let s_stub = super::super::tail_jump_stub(fake_resolve_srv as *const () as usize);
             let c_stub = super::super::tail_jump_stub(fake_resolve_cbv as *const () as usize);
-            std::ptr::copy_nonoverlapping(s_stub.as_ptr(), (base + RESOLVE_GFX_SRV_RVA) as *mut u8, s_stub.len());
-            std::ptr::copy_nonoverlapping(c_stub.as_ptr(), (base + RESOLVE_GFX_CBV_RVA) as *mut u8, c_stub.len());
+            std::ptr::copy_nonoverlapping(
+                s_stub.as_ptr(),
+                (base + RESOLVE_GFX_SRV_RVA) as *mut u8,
+                s_stub.len(),
+            );
+            std::ptr::copy_nonoverlapping(
+                c_stub.as_ptr(),
+                (base + RESOLVE_GFX_CBV_RVA) as *mut u8,
+                c_stub.len(),
+            );
 
             // Populate null descriptor tables.
-            let null_srv_recs = [[0xA0u8; 32], [0xA1u8; 32], [0xA2u8; 32], [0xA3u8; 32], [0xA4u8; 32]];
-            let null_uav_recs = [[0xB0u8; 32], [0xB1u8; 32], [0xB2u8; 32], [0xB3u8; 32], [0xB4u8; 32]];
+            let null_srv_recs = [
+                [0xA0u8; 32],
+                [0xA1u8; 32],
+                [0xA2u8; 32],
+                [0xA3u8; 32],
+                [0xA4u8; 32],
+            ];
+            let null_uav_recs = [
+                [0xB0u8; 32],
+                [0xB1u8; 32],
+                [0xB2u8; 32],
+                [0xB3u8; 32],
+                [0xB4u8; 32],
+            ];
             let null_cbv_rec = [0xC0u8; 32];
             for i in 0..5 {
                 *((base + NULL_SRV_TABLE_RVA) as *mut *const u8).add(i) = null_srv_recs[i].as_ptr();
@@ -982,8 +1092,12 @@ mod tests {
 
             // Adopted heap + marks.
             let mut heap_mem = vec![0u8; 0x10000];
-            let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32)).map(|_| AtomicU8::new(0)).collect();
-            let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK)).map(|_| AtomicU8::new(0)).collect();
+            let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32))
+                .map(|_| AtomicU8::new(0))
+                .collect();
+            let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK))
+                .map(|_| AtomicU8::new(0))
+                .collect();
             let marks = Marks {
                 start: AtomicU64::new(heap_mem.as_ptr() as u64),
                 len: AtomicU64::new(heap_mem.len() as u64),
@@ -997,17 +1111,29 @@ mod tests {
             fill_descriptor_table(ctx, layout.as_ptr(), table_dst, base, GFX_LAYOUT, true);
 
             // Verify r9 (dirty size) and all 4 resolve args were passed accurately!
-            assert_eq!(SAW_SRV_ARGS[0].load(Relaxed), ctx.wrapping_sub(GFX_LAYOUT.base_sub) as usize);
+            assert_eq!(
+                SAW_SRV_ARGS[0].load(Relaxed),
+                ctx.wrapping_sub(GFX_LAYOUT.base_sub) as usize
+            );
             assert_eq!(SAW_SRV_ARGS[1].load(Relaxed), 2);
             assert_eq!(SAW_SRV_ARGS[2].load(Relaxed), 0xDEAD);
             assert_eq!(SAW_SRV_ARGS[3].load(Relaxed), 0x80);
-            assert_eq!(SAW_CBV_ARGS[0].load(Relaxed), ctx.wrapping_sub(GFX_LAYOUT.base_sub) as usize);
+            assert_eq!(
+                SAW_CBV_ARGS[0].load(Relaxed),
+                ctx.wrapping_sub(GFX_LAYOUT.base_sub) as usize
+            );
             assert_eq!(SAW_CBV_ARGS[1].load(Relaxed), 7);
             assert_eq!(SAW_CBV_ARGS[2].load(Relaxed), 0xBEEF);
             assert_eq!(SAW_CBV_ARGS[3].load(Relaxed), 0x40);
             // Dirty flags cleared.
-            assert_eq!(*(ctx.wrapping_sub(GFX_LAYOUT.srv_dirty_sub).add(2 * 2) as *const u16), 0);
-            assert_eq!(*(ctx.wrapping_sub(GFX_LAYOUT.cbv_dirty_sub).add(7 * 2) as *const u16), 0);
+            assert_eq!(
+                *(ctx.wrapping_sub(GFX_LAYOUT.srv_dirty_sub).add(2 * 2) as *const u16),
+                0
+            );
+            assert_eq!(
+                *(ctx.wrapping_sub(GFX_LAYOUT.cbv_dirty_sub).add(7 * 2) as *const u16),
+                0
+            );
 
             // Verify all 5 destination 32-byte descriptors and marks.
             assert_eq!(&heap_mem[10 * 32..11 * 32], &RESOLVED_SRV_DESC);
@@ -1023,7 +1149,11 @@ mod tests {
             // Second identical call: all 5 writes elided, 0 marks set!
             fill_descriptor_table(ctx, layout.as_ptr(), table_dst, base, GFX_LAYOUT, true);
             for s in 10..15 {
-                assert_eq!(slots[s].load(Relaxed), 0, "slot {s} should be elided on identical rewrite");
+                assert_eq!(
+                    slots[s].load(Relaxed),
+                    0,
+                    "slot {s} should be elided on identical rewrite"
+                );
             }
             assert_eq!(chunks[0].load(Relaxed), 0);
 
@@ -1037,13 +1167,21 @@ mod tests {
     fn persistent_gated_copiers_cover_direct_marks_and_vtable_paths() {
         let _guard = GLOBAL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::atomic::AtomicUsize;
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
 
         static COPY_SIMPLE_CALLS: AtomicUsize = AtomicUsize::new(0);
         static LAST_DST: AtomicUsize = AtomicUsize::new(0);
         static LAST_SRC: AtomicUsize = AtomicUsize::new(0);
 
-        extern "win64" fn fake_copy_simple(_dev: *mut u8, num: u32, dst: *mut u8, src: *const u8, heap_type: u32) {
+        extern "win64" fn fake_copy_simple(
+            _dev: *mut u8,
+            num: u32,
+            dst: *mut u8,
+            src: *const u8,
+            heap_type: u32,
+        ) {
             assert_eq!(num, 1);
             assert_eq!(heap_type, 0);
             COPY_SIMPLE_CALLS.fetch_add(1, Relaxed);
@@ -1053,11 +1191,19 @@ mod tests {
 
         let img_size = 0x900_0000usize;
         unsafe {
-            let base = VirtualAlloc(std::ptr::null(), img_size, MEM_RESERVE, PAGE_EXECUTE_READWRITE) as usize;
+            let base = VirtualAlloc(
+                std::ptr::null(),
+                img_size,
+                MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as usize;
             assert_ne!(base, 0);
             for rva in [DESC_STRIDE_RVA, NULL_SRV_TABLE_RVA, DEVICE_PTR_RVA] {
                 let page = (base + rva) & !0xfff;
-                assert!(!VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE).is_null());
+                assert!(
+                    !VirtualAlloc(page as *const _, 0x2000, MEM_COMMIT, PAGE_EXECUTE_READWRITE)
+                        .is_null()
+                );
             }
 
             let null_srv = [0xD1u8; 32];
@@ -1079,8 +1225,12 @@ mod tests {
             *((base + DEVICE_PTR_RVA) as *mut *mut u8) = dev.as_mut_ptr();
 
             let mut heap_mem = vec![0u8; 0x4000];
-            let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32)).map(|_| AtomicU8::new(0)).collect();
-            let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK)).map(|_| AtomicU8::new(0)).collect();
+            let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32))
+                .map(|_| AtomicU8::new(0))
+                .collect();
+            let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK))
+                .map(|_| AtomicU8::new(0))
+                .collect();
             let marks = Marks {
                 start: AtomicU64::new(heap_mem.as_ptr() as u64),
                 len: AtomicU64::new(heap_mem.len() as u64),
@@ -1116,7 +1266,10 @@ mod tests {
             let e_cbv_5 = 5u32 << 16;
             recomp_copy_cbv_gated(heap_mem.as_mut_ptr(), e_cbv_5, std::ptr::null());
             assert_eq!(COPY_SIMPLE_CALLS.load(Relaxed), 1);
-            assert_eq!(LAST_DST.load(Relaxed), heap_mem.as_ptr().add(5 * 32) as usize);
+            assert_eq!(
+                LAST_DST.load(Relaxed),
+                heap_mem.as_ptr().add(5 * 32) as usize
+            );
             assert_eq!(LAST_SRC.load(Relaxed), null_cbv.as_ptr() as usize);
 
             IMAGE_BASE.store(prev_base, Release);
@@ -1128,8 +1281,12 @@ mod tests {
     #[test]
     fn cbv_over_cbv_writes_record_and_elides_marks_but_cbv_over_srv_marks() {
         let mut heap_mem = vec![0u8; 0x2000];
-        let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32)).map(|_| AtomicU8::new(0)).collect();
-        let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK)).map(|_| AtomicU8::new(0)).collect();
+        let slots: Vec<AtomicU8> = (0..(heap_mem.len() / 32))
+            .map(|_| AtomicU8::new(0))
+            .collect();
+        let chunks: Vec<AtomicU8> = (0..(slots.len() / CHUNK))
+            .map(|_| AtomicU8::new(0))
+            .collect();
         let heap = HeapView {
             start: heap_mem.as_ptr() as u64,
             len: heap_mem.len() as u64,

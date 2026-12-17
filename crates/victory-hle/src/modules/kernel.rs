@@ -442,7 +442,11 @@ fn highest_at(asked: i32, most: i32) -> i32 {
 fn title_highest() -> Option<i32> {
     static MOST: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
     *MOST.get_or_init(|| {
-        let most = std::env::var("VICTORY_TITLE_HIGHEST").ok()?.trim().parse::<i32>().ok()?;
+        let most = std::env::var("VICTORY_TITLE_HIGHEST")
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()?;
         (-2..=1).contains(&most).then_some(most)
     })
 }
@@ -473,10 +477,15 @@ fn title_priority_max() -> i32 {
 /// [`title_priority`].
 pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32 {
     static AS_SET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let as_set = *AS_SET.get_or_init(|| std::env::var_os("VICTORY_TITLE_PRIORITIES").is_some_and(|v| v == "0"));
+    let as_set = *AS_SET
+        .get_or_init(|| std::env::var_os("VICTORY_TITLE_PRIORITIES").is_some_and(|v| v == "0"));
     const HIGHEST: i32 = 2;
     let asked = priority;
-    let priority = if as_set { priority } else { title_priority(priority) };
+    let priority = if as_set {
+        priority
+    } else {
+        title_priority(priority)
+    };
     let priority = cap_title_priority(priority, title_priority_max());
     let priority = title_highest().map_or(priority, |most| highest_at(priority, most));
     // A "highest" thread is kept for the live `@title_highest` (12-04 hitches).
@@ -569,9 +578,14 @@ pub extern "system" fn CreateThread(
         {
             static LOGGED: std::sync::Once = std::sync::Once::new();
             LOGGED.call_once(|| {
-                tracing::info!("title threads enabling FTZ|DAZ (MXCSR |= 0x8040, VICTORY_DENORMALS=1)");
+                tracing::info!(
+                    "title threads enabling FTZ|DAZ (MXCSR |= 0x8040, VICTORY_DENORMALS=1)"
+                );
             });
-            let ctx = Box::into_raw(Box::new(DenormalsTrampolineCtx { start, param: parameter }));
+            let ctx = Box::into_raw(Box::new(DenormalsTrampolineCtx {
+                start,
+                param: parameter,
+            }));
             // SAFETY: forwarding title's `CreateThread` arguments with our trampoline.
             let handle = unsafe {
                 HostCreateThread(
@@ -603,28 +617,44 @@ pub extern "system" fn CreateThread(
     }
     #[cfg(not(windows))]
     {
-        let _ = (thread_attributes, stack_size, start_address, parameter, creation_flags, thread_id);
+        let _ = (
+            thread_attributes,
+            stack_size,
+            start_address,
+            parameter,
+            creation_flags,
+            thread_id,
+        );
         std::ptr::null_mut()
     }
 }
 
 #[inline]
 fn effective_disable_priority_boost(disable: i32, keep_boost: bool) -> i32 {
-    if keep_boost && disable != 0 { 0 } else { disable }
+    if keep_boost && disable != 0 {
+        0
+    } else {
+        disable
+    }
 }
 
 /// Keeps Windows wake-up priority boost enabled when the title tries to disable
 /// it (`disable_priority_boost != 0`) while `VICTORY_PRIORITY_BOOST=1` /
 /// `@priority_boost=1` is active (default OFF; ported from `larp-gtx-edition`,
 /// GPL-3, commit `e97fe39`, `crates/larp-hle/src/modules/placement.rs`).
-pub extern "system" fn SetThreadPriorityBoost(thread: *mut c_void, disable_priority_boost: i32) -> i32 {
+pub extern "system" fn SetThreadPriorityBoost(
+    thread: *mut c_void,
+    disable_priority_boost: i32,
+) -> i32 {
     #[cfg(windows)]
     {
         let keep_boost = victory_gpu::priority_boost_on();
         if keep_boost && disable_priority_boost != 0 {
             static LOGGED: std::sync::Once = std::sync::Once::new();
             LOGGED.call_once(|| {
-                tracing::info!("keeping Windows thread priority boost enabled (VICTORY_PRIORITY_BOOST=1)");
+                tracing::info!(
+                    "keeping Windows thread priority boost enabled (VICTORY_PRIORITY_BOOST=1)"
+                );
             });
         }
         let disable = effective_disable_priority_boost(disable_priority_boost, keep_boost);
@@ -640,13 +670,17 @@ pub extern "system" fn SetThreadPriorityBoost(thread: *mut c_void, disable_prior
 
 /// Process-wide counterpart to [`SetThreadPriorityBoost`] (`VICTORY_PRIORITY_BOOST=1`,
 /// default OFF; ported from `larp-gtx-edition`, GPL-3, commit `e97fe39`).
-pub extern "system" fn SetProcessPriorityBoost(process: *mut c_void, disable_priority_boost: i32) -> i32 {
+pub extern "system" fn SetProcessPriorityBoost(
+    process: *mut c_void,
+    disable_priority_boost: i32,
+) -> i32 {
     #[cfg(windows)]
     {
         mod host {
             #[link(name = "kernel32")]
             unsafe extern "system" {
-                pub fn SetProcessPriorityBoost(process: *mut std::ffi::c_void, disable: i32) -> i32;
+                pub fn SetProcessPriorityBoost(process: *mut std::ffi::c_void, disable: i32)
+                -> i32;
             }
         }
         let keep_boost = victory_gpu::priority_boost_on();
@@ -685,20 +719,33 @@ pub extern "system" fn SetThreadGroupAffinity(
                 affinity: *const super::GroupAffinity,
                 previous: *mut super::GroupAffinity,
             ) -> i32;
-            pub fn GetThreadGroupAffinity(thread: *mut std::ffi::c_void, affinity: *mut super::GroupAffinity) -> i32;
+            pub fn GetThreadGroupAffinity(
+                thread: *mut std::ffi::c_void,
+                affinity: *mut super::GroupAffinity,
+            ) -> i32;
         }
     }
     static FREE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let free = *FREE.get_or_init(|| std::env::var_os("VICTORY_TITLE_AFFINITY").is_some_and(|v| v == "0"));
+    let free =
+        *FREE.get_or_init(|| std::env::var_os("VICTORY_TITLE_AFFINITY").is_some_and(|v| v == "0"));
     // SAFETY: the title passes its thread handle, requested affinity, and optional output pointer.
     unsafe {
         if let Some(asked) = affinity.as_ref() {
             #[cfg(windows)]
             victory_gpu::title_affinity(asked.mask, asked.group);
-            tracing::debug!(mask = format_args!("{:#x}", asked.mask), group = asked.group, free, "the title pins a thread");
+            tracing::debug!(
+                mask = format_args!("{:#x}", asked.mask),
+                group = asked.group,
+                free,
+                "the title pins a thread"
+            );
         }
         if free && !affinity.is_null() {
-            return if previous.is_null() { 1 } else { host::GetThreadGroupAffinity(thread, previous) };
+            return if previous.is_null() {
+                1
+            } else {
+                host::GetThreadGroupAffinity(thread, previous)
+            };
         }
         host::SetThreadGroupAffinity(thread, affinity, previous)
     }
@@ -754,7 +801,9 @@ impl VirtualQpc {
             self.last_virt = self.last_virt.saturating_add(dr);
             return self.last_virt;
         }
-        let max_ticks = ((f64::from(max_ms) * 0.001) * (freq as f64)).round().max(1.0) as i64;
+        let max_ticks = ((f64::from(max_ms) * 0.001) * (freq as f64))
+            .round()
+            .max(1.0) as i64;
         let rem = max_ticks.saturating_sub(self.frame_full_used).max(0);
         let full = dr.min(rem);
         let excess = dr - full;
@@ -1090,7 +1139,10 @@ mod tests {
     /// it sets them.
     #[test]
     fn no_title_thread_waits_for_idle_processors() {
-        let given: Vec<i32> = [-15, -2, -1, 0, 1, 2, 15].into_iter().map(title_priority).collect();
+        let given: Vec<i32> = [-15, -2, -1, 0, 1, 2, 15]
+            .into_iter()
+            .map(title_priority)
+            .collect();
         assert_eq!(given, [-1, -1, -1, 0, 1, 2, 15]);
         use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
         std::thread::spawn(|| {
@@ -1106,17 +1158,29 @@ mod tests {
 
     #[test]
     fn only_the_highest_title_threads_are_lowered() {
-        let given: Vec<i32> = [-15, -1, 0, 1, 2, 15].into_iter().map(|p| highest_at(p, -1)).collect();
+        let given: Vec<i32> = [-15, -1, 0, 1, 2, 15]
+            .into_iter()
+            .map(|p| highest_at(p, -1))
+            .collect();
         assert_eq!(given, [-15, -1, 0, 1, -1, 15]);
     }
 
     #[test]
     fn title_priority_max_caps_normal_through_highest_only() {
-        let cap0: Vec<i32> = [-15, -1, 0, 1, 2, 15].into_iter().map(|p| cap_title_priority(p, 0)).collect();
+        let cap0: Vec<i32> = [-15, -1, 0, 1, 2, 15]
+            .into_iter()
+            .map(|p| cap_title_priority(p, 0))
+            .collect();
         assert_eq!(cap0, [-15, -1, 0, 0, 0, 15]);
-        let cap1: Vec<i32> = [-15, -1, 0, 1, 2, 15].into_iter().map(|p| cap_title_priority(p, 1)).collect();
+        let cap1: Vec<i32> = [-15, -1, 0, 1, 2, 15]
+            .into_iter()
+            .map(|p| cap_title_priority(p, 1))
+            .collect();
         assert_eq!(cap1, [-15, -1, 0, 1, 1, 15]);
-        let cap2: Vec<i32> = [-15, -1, 0, 1, 2, 15].into_iter().map(|p| cap_title_priority(p, 2)).collect();
+        let cap2: Vec<i32> = [-15, -1, 0, 1, 2, 15]
+            .into_iter()
+            .map(|p| cap_title_priority(p, 2))
+            .collect();
         assert_eq!(cap2, [-15, -1, 0, 1, 2, 15]);
     }
 
@@ -1164,8 +1228,15 @@ mod tests {
             CloseHandle(handle);
         }
         let caller_after = read_mxcsr();
-        assert_eq!(child_csr & 0x8040, 0x8040, "child thread must have FTZ|DAZ set");
-        assert_eq!(caller_after, caller_before, "caller thread MXCSR must remain untouched");
+        assert_eq!(
+            child_csr & 0x8040,
+            0x8040,
+            "child thread must have FTZ|DAZ set"
+        );
+        assert_eq!(
+            caller_after, caller_before,
+            "caller thread MXCSR must remain untouched"
+        );
     }
 
     #[test]

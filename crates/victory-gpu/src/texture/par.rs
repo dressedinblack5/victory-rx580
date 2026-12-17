@@ -63,7 +63,10 @@ pub(crate) fn threads() -> usize {
         let raw = std::env::var("VICTORY_TEXPAR").ok();
         let n = parse_threads(raw.as_deref(), avail);
         if n >= 2 {
-            tracing::info!(threads = n, "parallel texture-pass preparation enabled (VICTORY_TEXPAR)");
+            tracing::info!(
+                threads = n,
+                "parallel texture-pass preparation enabled (VICTORY_TEXPAR)"
+            );
         }
         n
     })
@@ -212,7 +215,13 @@ fn prepare_one(
     if let Some((at, len, print, looks, uploaded)) = host.texture_slot_checked(index) {
         if crate::texture::fingerprint(at, len) == print {
             return PreSlot {
-                outcome: PreOutcome::Unchanged { at, len, print, looks, uploaded },
+                outcome: PreOutcome::Unchanged {
+                    at,
+                    len,
+                    print,
+                    looks,
+                    uploaded,
+                },
             };
         }
         recheck_changed = Some((at, len, looks, uploaded));
@@ -318,8 +327,13 @@ pub(crate) fn prepare_staging_batch(jobs: &[StageJob], threads: usize) -> Vec<St
     }
     if count == 1 || threads < 2 {
         let j = &jobs[0];
-        let (staging, deferred) =
-            super::build_staging_detached(j.resource as This, &j.copy, j.first, j.picking, j.baking);
+        let (staging, deferred) = super::build_staging_detached(
+            j.resource as This,
+            &j.copy,
+            j.first,
+            j.picking,
+            j.baking,
+        );
         return vec![StageOut { staging, deferred }];
     }
     let out = SyncSlots::<StageOut>::new(count);
@@ -331,8 +345,13 @@ pub(crate) fn prepare_staging_batch(jobs: &[StageJob], threads: usize) -> Vec<St
             break;
         }
         let j = &jobs[i];
-        let (staging, deferred) =
-            super::build_staging_detached(j.resource as This, &j.copy, j.first, j.picking, j.baking);
+        let (staging, deferred) = super::build_staging_detached(
+            j.resource as This,
+            &j.copy,
+            j.first,
+            j.picking,
+            j.baking,
+        );
         // SAFETY: `i` was uniquely claimed by `next.fetch_add(1)`.
         unsafe { out.write(i, StageOut { staging, deferred }) };
     });
@@ -363,13 +382,15 @@ mod tests {
         let next = AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..4 {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= count {
-                        break;
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= count {
+                            break;
+                        }
+                        // SAFETY: `i` uniquely claimed.
+                        unsafe { slots.write(i, i * 13 + 7) };
                     }
-                    // SAFETY: `i` uniquely claimed.
-                    unsafe { slots.write(i, i * 13 + 7) };
                 });
             }
         });

@@ -16,18 +16,25 @@ use super::*;
 pub(crate) type Refresh = (std::sync::Arc<crate::shadow::Shadow>, u64, u64);
 
 /// What is being found, until it is (and when it was begun).
-pub(crate) struct Coming(Mutex<Option<Vec<Refresh>>>, std::sync::Condvar, std::time::Instant);
+pub(crate) struct Coming(
+    Mutex<Option<Vec<Refresh>>>,
+    std::sync::Condvar,
+    std::time::Instant,
+);
 
 /// 12-07 (`VICTORY_PREP_PARTS=1` line): microseconds since the last line of
 /// the aside work itself (queued -> started, started -> done), the head start
 /// lists gave it (begun -> the close's wait), and how many were waited for.
-pub(crate) static TIMES: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+pub(crate) static TIMES: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 pub(crate) fn line(frames: f64) {
     if frames <= 0.0 {
         return;
     }
-    let [queued, work, head, n] = TIMES.each_ref().map(|a| a.swap(0, Ordering::Relaxed) as f64);
+    let [queued, work, head, n] = TIMES
+        .each_ref()
+        .map(|a| a.swap(0, Ordering::Relaxed) as f64);
     if n == 0.0 {
         return;
     }
@@ -46,14 +53,18 @@ pub(crate) fn line(frames: f64) {
 /// Since the last frame line: microseconds lists waited at their close.
 pub(crate) static WAITED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// The same, where lists were submitted (`@coming_at_submit=1`).
-pub(crate) static WAITED_SUBMIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static WAITED_SUBMIT: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 impl Coming {
     /// What was found (`at_submit`: waited for where the list is submitted,
     /// not at its close).
     pub(crate) fn wait(&self, at_submit: bool) -> Vec<Refresh> {
         let began = std::time::Instant::now();
-        TIMES[2].fetch_add(began.duration_since(self.2).as_micros() as u64, Ordering::Relaxed);
+        TIMES[2].fetch_add(
+            began.duration_since(self.2).as_micros() as u64,
+            Ordering::Relaxed,
+        );
         TIMES[3].fetch_add(1, Ordering::Relaxed);
         let _waiting = crate::timeline::span("a list's close waits for the heap's views");
         let mut found = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -98,7 +109,9 @@ type Job = Box<dyn FnOnce() + Send>;
 
 /// `work` begins on the background `victory-aside` thread(s), or inline if
 /// `VICTORY_ASIDE_THREADS=0` / no thread could be started.
-pub(crate) fn begin(work: impl FnOnce() -> Vec<Refresh> + Send + 'static) -> std::sync::Arc<Coming> {
+pub(crate) fn begin(
+    work: impl FnOnce() -> Vec<Refresh> + Send + 'static,
+) -> std::sync::Arc<Coming> {
     static THREAD: OnceLock<Option<Mutex<std::sync::mpsc::Sender<Job>>>> = OnceLock::new();
     let queued = std::time::Instant::now();
     let coming = std::sync::Arc::new(Coming(Mutex::new(None), std::sync::Condvar::new(), queued));
@@ -107,8 +120,12 @@ pub(crate) fn begin(work: impl FnOnce() -> Vec<Refresh> + Send + 'static) -> std
         // (However it ends, the list that waits goes on.)
         let _aside = crate::timeline::span("beside: the heap's views");
         let started = std::time::Instant::now();
-        TIMES[0].fetch_add(started.duration_since(queued).as_micros() as u64, Ordering::Relaxed);
-        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_default();
+        TIMES[0].fetch_add(
+            started.duration_since(queued).as_micros() as u64,
+            Ordering::Relaxed,
+        );
+        let found =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_default();
         TIMES[1].fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         told.found(found);
     });
@@ -171,7 +188,11 @@ mod tests {
         assert!(coming.0.lock().unwrap().is_none());
         go.send(()).unwrap();
         assert!(coming.wait(false).is_empty());
-        assert!(begin(|| panic!("a panic of the work")).wait(true).is_empty());
+        assert!(
+            begin(|| panic!("a panic of the work"))
+                .wait(true)
+                .is_empty()
+        );
         assert!(begin(Vec::new).wait(false).is_empty());
     }
 }

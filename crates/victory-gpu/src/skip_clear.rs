@@ -24,7 +24,9 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| {
         let on = crate::switch::on("VICTORY_SKIP_CLEAR");
         if on {
-            tracing::info!("skipped dispatches clear the images they would write (VICTORY_SKIP_CLEAR)");
+            tracing::info!(
+                "skipped dispatches clear the images they would write (VICTORY_SKIP_CLEAR)"
+            );
         }
         on
     })
@@ -48,7 +50,9 @@ pub(crate) fn value(desc: &D3D12_RESOURCE_DESC) -> Option<[f32; 4]> {
         | DXGI_FORMAT_R32_FLOAT
         | DXGI_FORMAT_R8G8B8A8_UNORM => Some([0.0; 4]),
         // Scattered light with transmittance in alpha: none, all through.
-        DXGI_FORMAT_R16G16B16A16_FLOAT | DXGI_FORMAT_R32G32B32A32_FLOAT => Some([0.0, 0.0, 0.0, 1.0]),
+        DXGI_FORMAT_R16G16B16A16_FLOAT | DXGI_FORMAT_R32G32B32A32_FLOAT => {
+            Some([0.0, 0.0, 0.0, 1.0])
+        }
         // Coloured transmittance (unorm, 0-1): all light through.
         DXGI_FORMAT_R10G10B10A2_UNORM => Some([1.0; 4]),
         _ => None,
@@ -82,9 +86,16 @@ fn list() -> &'static (Vec<String>, f32) {
             .map(|h| h.trim().to_ascii_lowercase())
             .filter(|h| !h.is_empty())
             .collect();
-        let v = std::env::var("VICTORY_CLEAR2D_VALUE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0.0);
+        let v = std::env::var("VICTORY_CLEAR2D_VALUE")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0.0);
         if !hashes.is_empty() {
-            tracing::info!(?hashes, v, "skipped dispatches of these programs clear their 2D images (VICTORY_CLEAR2D)");
+            tracing::info!(
+                ?hashes,
+                v,
+                "skipped dispatches of these programs clear their 2D images (VICTORY_CLEAR2D)"
+            );
         }
         (hashes, v)
     })
@@ -93,7 +104,12 @@ fn list() -> &'static (Vec<String>, f32) {
 /// `VICTORY_CLEAR2D_ALPHA` (1.0): the alpha the 2D images are cleared to.
 fn alpha2d() -> f32 {
     static A: OnceLock<f32> = OnceLock::new();
-    *A.get_or_init(|| std::env::var("VICTORY_CLEAR2D_ALPHA").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1.0))
+    *A.get_or_init(|| {
+        std::env::var("VICTORY_CLEAR2D_ALPHA")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1.0)
+    })
 }
 
 fn value2d(name: &str, desc: &D3D12_RESOURCE_DESC) -> Option<[f32; 4]> {
@@ -102,7 +118,8 @@ fn value2d(name: &str, desc: &D3D12_RESOURCE_DESC) -> Option<[f32; 4]> {
     if !hashes.iter().any(|h| name.contains(h.as_str())) {
         return None;
     }
-    let plain2d = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.DepthOrArraySize == 1;
+    let plain2d =
+        desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.DepthOrArraySize == 1;
     if !plain2d || (desc.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0) == 0 {
         return None;
     }
@@ -161,7 +178,10 @@ fn ring() -> Option<&'static Ring> {
                     })
                     .ok()?;
                 let start = heap.GetCPUDescriptorHandleForHeapStart().ptr;
-                let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+                let step = host
+                    .device
+                    .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+                    as usize;
                 Some(Ring { heap, start, step })
             }
         })
@@ -169,18 +189,27 @@ fn ring() -> Option<&'static Ring> {
 }
 
 /// The whole image's unordered view, written to the next slot of the ring.
-pub(crate) fn cpu_view(resource: &ID3D12Resource, desc: &D3D12_RESOURCE_DESC) -> Option<D3D12_CPU_DESCRIPTOR_HANDLE> {
+pub(crate) fn cpu_view(
+    resource: &ID3D12Resource,
+    desc: &D3D12_RESOURCE_DESC,
+) -> Option<D3D12_CPU_DESCRIPTOR_HANDLE> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let ring = ring()?;
     let _ = &ring.heap;
     let slot = NEXT.fetch_add(1, Ordering::Relaxed) % RING;
-    let cpu = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: ring.start + slot as usize * ring.step };
+    let cpu = D3D12_CPU_DESCRIPTOR_HANDLE {
+        ptr: ring.start + slot as usize * ring.step,
+    };
     let view = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
         D3D12_UNORDERED_ACCESS_VIEW_DESC {
             Format: desc.Format,
             ViewDimension: D3D12_UAV_DIMENSION_TEXTURE3D,
             Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
-                Texture3D: D3D12_TEX3D_UAV { MipSlice: 0, FirstWSlice: 0, WSize: u32::MAX },
+                Texture3D: D3D12_TEX3D_UAV {
+                    MipSlice: 0,
+                    FirstWSlice: 0,
+                    WSize: u32::MAX,
+                },
             },
         }
     } else {
@@ -188,14 +217,20 @@ pub(crate) fn cpu_view(resource: &ID3D12Resource, desc: &D3D12_RESOURCE_DESC) ->
             Format: desc.Format,
             ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
             Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
-                Texture2D: D3D12_TEX2D_UAV { MipSlice: 0, PlaneSlice: 0 },
+                Texture2D: D3D12_TEX2D_UAV {
+                    MipSlice: 0,
+                    PlaneSlice: 0,
+                },
             },
         }
     };
     let host = crate::host::host()?;
     // SAFETY: a live resource that allows unordered access (`value`), a slot
     // of our own heap.
-    unsafe { host.device.CreateUnorderedAccessView(resource, None, Some(&view), cpu) };
+    unsafe {
+        host.device
+            .CreateUnorderedAccessView(resource, None, Some(&view), cpu)
+    };
     Some(cpu)
 }
 
@@ -203,7 +238,10 @@ pub(crate) fn cpu_view(resource: &ID3D12Resource, desc: &D3D12_RESOURCE_DESC) ->
 pub(crate) fn note(program: &str, at: (u8, u32), desc: &D3D12_RESOURCE_DESC, cleared: bool) {
     static SEEN: Mutex<Option<HashSet<(String, u8, u32)>>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if !seen.get_or_insert_with(HashSet::new).insert((program.to_owned(), at.0, at.1)) {
+    if !seen
+        .get_or_insert_with(HashSet::new)
+        .insert((program.to_owned(), at.0, at.1))
+    {
         return;
     }
     tracing::info!(

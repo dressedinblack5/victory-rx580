@@ -49,7 +49,11 @@ fn asked() -> Option<Duration> {
 /// `16.667` → 16,667 us; 0 → zero; negative, more than a second or not a
 /// number → `None`.
 fn parse_ms(spec: &str) -> Option<Duration> {
-    let ms = spec.trim().parse::<f64>().ok().filter(|ms| ms.is_finite() && (0.0..=1000.0).contains(ms))?;
+    let ms = spec
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|ms| ms.is_finite() && (0.0..=1000.0).contains(ms))?;
     Some(Duration::from_nanos((ms * 1e6).round() as u64))
 }
 
@@ -241,7 +245,13 @@ pub(crate) mod cap {
     /// The limit in `text` (`@fpscap=<fps>`), or none.
     pub(crate) fn parse(text: &str) -> u32 {
         text.lines()
-            .find_map(|l| l.trim().strip_prefix("@fpscap=")?.trim().parse::<f32>().ok())
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("@fpscap=")?
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+            })
             .filter(|f| f.is_finite() && (10.0..=240.0).contains(f))
             .map_or(0, |f| f.round() as u32)
     }
@@ -327,17 +337,32 @@ pub(crate) mod dt_clamp {
     pub(crate) fn read_live(text: &str) {
         let next = parse(text).unwrap_or(f32::NAN);
         let prev = f32::from_bits(LIVE_MS.swap(next.to_bits(), Ordering::Relaxed));
-        let eff_prev = if prev.is_finite() { prev } else { env_default() };
-        let eff_next = if next.is_finite() { next } else { env_default() };
+        let eff_prev = if prev.is_finite() {
+            prev
+        } else {
+            env_default()
+        };
+        let eff_next = if next.is_finite() {
+            next
+        } else {
+            env_default()
+        };
         if eff_prev.to_bits() != eff_next.to_bits() {
-            tracing::info!(ms = eff_next, "simulation frame dt clamp (@max_frame_dt; 0: off)");
+            tracing::info!(
+                ms = eff_next,
+                "simulation frame dt clamp (@max_frame_dt; 0: off)"
+            );
         }
     }
 
     /// Current effective frame-dt clamp in milliseconds (`0.0` = disabled).
     pub(crate) fn max_ms() -> f32 {
         let live = f32::from_bits(LIVE_MS.load(Ordering::Relaxed));
-        if live.is_finite() { live } else { env_default() }
+        if live.is_finite() {
+            live
+        } else {
+            env_default()
+        }
     }
 }
 
@@ -387,7 +412,10 @@ mod pace {
         });
         if let Some(last) = s.last.replace(now) {
             let ms = (now - last).as_secs_f64() * 1e3;
-            let band = BANDS.iter().position(|&edge| ms < edge).unwrap_or(BANDS.len());
+            let band = BANDS
+                .iter()
+                .position(|&edge| ms < edge)
+                .unwrap_or(BANDS.len());
             s.bands[band] += 1;
             s.sum_ms += ms;
             s.max_ms = s.max_ms.max(ms);

@@ -77,13 +77,20 @@ fn parse_sharpen(val: &str) -> f32 {
 
 /// Sharpening set while the title runs: the line `@sharpen=<0..3>` of the
 /// skip file (0: off); NaN bits: none given, `VICTORY_SHARPEN` holds.
-static LIVE_SHARPEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
+static LIVE_SHARPEN: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(f32::NAN.to_bits());
 
 /// Takes the line `@sharpen=<0..3>` of the skip file.
 pub(crate) fn read_live(text: &str) {
     let v = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("@sharpen=")?.trim().parse::<f32>().ok())
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("@sharpen=")?
+                .trim()
+                .parse::<f32>()
+                .ok()
+        })
         .filter(|v| v.is_finite() && (0.0..=3.0).contains(v))
         .unwrap_or(f32::NAN);
     LIVE_SHARPEN.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -100,7 +107,10 @@ fn sharpen_constant() -> u32 {
     *SHARP.get_or_init(|| {
         let sharp = parse_sharpen(&std::env::var("VICTORY_SHARPEN").unwrap_or_default());
         if sharp > 0.0 {
-            tracing::info!(sharp, "display composer CAS 9-tap sharpening active (VICTORY_SHARPEN)");
+            tracing::info!(
+                sharp,
+                "display composer CAS 9-tap sharpening active (VICTORY_SHARPEN)"
+            );
         }
         sharp.to_bits()
     })
@@ -125,9 +135,8 @@ pub(crate) fn ui_plane_fallback_on() -> bool {
         return on;
     }
     static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let env_on = *ENV.get_or_init(|| {
-        crate::switch::env_override("VICTORY_UI_PLANE_FALLBACK").unwrap_or(true)
-    });
+    let env_on = *ENV
+        .get_or_init(|| crate::switch::env_override("VICTORY_UI_PLANE_FALLBACK").unwrap_or(true));
     crate::switch::live_or(crate::switch::LiveFlag::UiPlaneFallback, env_on)
 }
 
@@ -343,12 +352,16 @@ impl OverlayBlit {
                 let dst = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: std::mem::transmute_copy(&scratch),
                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        SubresourceIndex: 0,
+                    },
                 };
                 let src = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: std::mem::transmute_copy(over),
                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        SubresourceIndex: 0,
+                    },
                 };
                 list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
                 let mut post = Vec::with_capacity(2);

@@ -92,7 +92,13 @@ pub(crate) fn read_live(text: &str) {
     for tune in &TUNES {
         let prefix = tune.name;
         let given = text.lines().find_map(|l| {
-            l.trim().strip_prefix('@')?.strip_prefix(prefix)?.strip_prefix('=')?.trim().parse::<f32>().ok()
+            l.trim()
+                .strip_prefix('@')?
+                .strip_prefix(prefix)?
+                .strip_prefix('=')?
+                .trim()
+                .parse::<f32>()
+                .ok()
         });
         let Some(v) = given.filter(|v| v.is_finite() && (tune.min..=tune.max).contains(v)) else {
             continue;
@@ -136,9 +142,17 @@ fn read_world_live(text: &str) {
     let mut requested = false;
     for (name, indices) in WORLD_ROWS {
         let given = text.lines().find_map(|l| {
-            l.trim().strip_prefix('@')?.strip_prefix(name)?.strip_prefix('=')?.trim().parse::<f32>().ok()
+            l.trim()
+                .strip_prefix('@')?
+                .strip_prefix(name)?
+                .strip_prefix('=')?
+                .trim()
+                .parse::<f32>()
+                .ok()
         });
-        let Some(v) = given.filter(|v| v.is_finite()) else { continue };
+        let Some(v) = given.filter(|v| v.is_finite()) else {
+            continue;
+        };
         requested = true;
         let bits = v.clamp(0.0001, 4.0).to_bits();
         for &idx in indices {
@@ -207,7 +221,10 @@ fn install_world_hook(base: usize) -> bool {
         let cave = store.wrapping_add_signed(5 + rel);
         if cave != 0 {
             LOD_CAVE.store(cave, Relaxed);
-            tracing::info!(cave = format_args!("{cave:#x}"), "world LOD hook already present; using it");
+            tracing::info!(
+                cave = format_args!("{cave:#x}"),
+                "world LOD hook already present; using it"
+            );
             return true;
         }
         return false;
@@ -215,7 +232,9 @@ fn install_world_hook(base: usize) -> bool {
     if cur != LOD_STORE_BYTES.as_slice() {
         return false;
     }
-    let Some(cave) = alloc_cave_near(base) else { return false };
+    let Some(cave) = alloc_cave_near(base) else {
+        return false;
+    };
     let code = world_cave_code(base, cave);
     if code.len() > 0x80 {
         return false;
@@ -289,9 +308,24 @@ fn world_cave_code(base: usize, cave: usize) -> Vec<u8> {
     let mut c = Vec::with_capacity(128);
     rip(&mut c, cave, &[0xc5, 0xfa, 0x11, 0x35], base + LOD_STORE_TO);
     for k in 0..4 {
-        rip(&mut c, cave, &[0xc5, 0xfc, 0x10, 0x05], base + LOD_BLOCK + 32 * k);
-        rip(&mut c, cave, &[0xc5, 0xfc, 0x59, 0x05], cave + 0x80 + 32 * k);
-        rip(&mut c, cave, &[0xc5, 0xfc, 0x11, 0x05], base + LOD_BLOCK + 32 * k);
+        rip(
+            &mut c,
+            cave,
+            &[0xc5, 0xfc, 0x10, 0x05],
+            base + LOD_BLOCK + 32 * k,
+        );
+        rip(
+            &mut c,
+            cave,
+            &[0xc5, 0xfc, 0x59, 0x05],
+            cave + 0x80 + 32 * k,
+        );
+        rip(
+            &mut c,
+            cave,
+            &[0xc5, 0xfc, 0x11, 0x05],
+            base + LOD_BLOCK + 32 * k,
+        );
     }
     let end = cave + c.len() + 5;
     c.push(0xe9);
@@ -314,7 +348,13 @@ unsafe fn write_executable(at: usize, bytes: &[u8]) -> bool {
     let mut old = 0u32;
     // SAFETY: a title code page; protection is restored after the copy.
     unsafe {
-        if VirtualProtect(at as *const core::ffi::c_void, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+        if VirtualProtect(
+            at as *const core::ffi::c_void,
+            bytes.len(),
+            PAGE_EXECUTE_READWRITE,
+            &mut old,
+        ) == 0
+        {
             return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
@@ -355,7 +395,13 @@ unsafe fn write_code_if(head_at: usize, head: &[u8], at: usize, bytes: &[u8]) ->
     let mut old = 0u32;
     // SAFETY: a page of the mapped image; protection restored after.
     unsafe {
-        if VirtualProtect(at as *const _, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+        if VirtualProtect(
+            at as *const _,
+            bytes.len(),
+            PAGE_EXECUTE_READWRITE,
+            &mut old,
+        ) == 0
+        {
             return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
@@ -366,14 +412,24 @@ unsafe fn write_code_if(head_at: usize, head: &[u8], at: usize, bytes: &[u8]) ->
 
 #[cfg(windows)]
 unsafe fn write_data(at: usize, bytes: &[u8]) -> bool {
-    use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualQuery};
+    use windows_sys::Win32::System::Memory::{
+        MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualQuery,
+    };
     let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: query only.
-    let n = unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
+    let n = unsafe {
+        VirtualQuery(
+            at as *const _,
+            &mut info,
+            size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    };
     if n == 0 || info.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE) == 0 {
         return false;
     }
     // SAFETY: a writable page of the title's image (checked above); a 4-byte value.
-    unsafe { std::ptr::write_volatile(at as *mut [u8; 4], [bytes[0], bytes[1], bytes[2], bytes[3]]) };
+    unsafe {
+        std::ptr::write_volatile(at as *mut [u8; 4], [bytes[0], bytes[1], bytes[2], bytes[3]])
+    };
     true
 }

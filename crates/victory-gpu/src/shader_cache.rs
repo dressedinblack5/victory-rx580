@@ -23,8 +23,8 @@ use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 /// The encoding of entries ([`encode`]), part of the key.
 const FORMAT: u32 = 3;
@@ -115,7 +115,11 @@ impl MappedRead {
             CloseHandle(mapping);
             at
         };
-        (!at.Value.is_null()).then_some(Self { at, len, _file: file })
+        (!at.Value.is_null()).then_some(Self {
+            at,
+            len,
+            _file: file,
+        })
     }
 
     fn bytes(&self) -> &[u8] {
@@ -149,7 +153,11 @@ struct ShaderPack {
 impl ShaderPack {
     fn open(dir: &Path) -> std::io::Result<Self> {
         let path = dir.join(PACK_FILE);
-        let writer_file = OpenOptions::new().read(true).write(true).create(true).open(&path)?;
+        let writer_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(&path)?;
         let reader = File::open(&path)?;
         let file_len = reader.metadata()?.len();
 
@@ -163,10 +171,20 @@ impl ShaderPack {
             let data = m.bytes();
             let mut at = 0usize;
             while at + 36 <= data.len() {
-                let len = u32::from_le_bytes([data[at + 32], data[at + 33], data[at + 34], data[at + 35]]) as usize;
+                let len = u32::from_le_bytes([
+                    data[at + 32],
+                    data[at + 33],
+                    data[at + 34],
+                    data[at + 35],
+                ]) as usize;
                 let payload_start = at + 36;
-                let Some(record_end) = payload_start.checked_add(len) else { break };
-                if record_end > data.len() || len < 4 || &data[payload_start..payload_start + 4] != b"VSH3" {
+                let Some(record_end) = payload_start.checked_add(len) else {
+                    break;
+                };
+                if record_end > data.len()
+                    || len < 4
+                    || &data[payload_start..payload_start + 4] != b"VSH3"
+                {
                     break;
                 }
                 let mut key = [0u8; 32];
@@ -193,7 +211,9 @@ impl ShaderPack {
                     break;
                 }
                 let payload_start = at + 36;
-                let Some(record_end) = payload_start.checked_add(u64::from(len)) else { break };
+                let Some(record_end) = payload_start.checked_add(u64::from(len)) else {
+                    break;
+                };
                 let mut magic = [0u8; 4];
                 if record_end > file_len
                     || r.read_exact(&mut magic).is_err()
@@ -269,7 +289,10 @@ impl ShaderPack {
             while !dst.is_empty() {
                 let n = self.reader.seek_read(dst, off)?;
                 if n == 0 {
-                    return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "short read"));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "short read",
+                    ));
                 }
                 off += n as u64;
                 dst = &mut dst[n..];
@@ -282,7 +305,10 @@ impl ShaderPack {
             while !dst.is_empty() {
                 let n = self.reader.read_at(dst, off)?;
                 if n == 0 {
-                    return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "short read"));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "short read",
+                    ));
                 }
                 off += n as u64;
                 dst = &mut dst[n..];
@@ -292,7 +318,9 @@ impl ShaderPack {
     }
 
     fn put(&self, key: [u8; 32], payload: &[u8]) {
-        let Ok(len) = u32::try_from(payload.len()) else { return };
+        let Ok(len) = u32::try_from(payload.len()) else {
+            return;
+        };
         let mut record = Vec::with_capacity(36 + payload.len());
         record.extend_from_slice(&key);
         record.extend_from_slice(&len.to_le_bytes());
@@ -303,7 +331,10 @@ impl ShaderPack {
             let payload_off = start + 36;
             w.1 = start + record.len() as u64;
             drop(w);
-            self.index.write().unwrap_or_else(|e| e.into_inner()).insert(key, (payload_off, len));
+            self.index
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key, (payload_off, len));
         }
     }
 }
@@ -320,7 +351,9 @@ pub fn use_shader_cache(dir: PathBuf) {
                     Ok(pack) => {
                         let _ = PACK.set(pack);
                     }
-                    Err(e) => tracing::warn!(error = %e, "packed shader cache unavailable; using loose files"),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "packed shader cache unavailable; using loose files")
+                    }
                 }
             }
         }
@@ -336,7 +369,11 @@ pub(crate) fn counts() -> (u64, u64) {
 /// Since the start: entries of an earlier build of the translator met,
 /// those of them translated again, and those that came out different.
 pub fn stale_counts() -> (u64, u64, u64) {
-    (STALE.load(Ordering::Relaxed), REFRESHED.load(Ordering::Relaxed), CHANGED.load(Ordering::Relaxed))
+    (
+        STALE.load(Ordering::Relaxed),
+        REFRESHED.load(Ordering::Relaxed),
+        CHANGED.load(Ordering::Relaxed),
+    )
 }
 
 /// What identifies a translation beside its container: the translator's
@@ -571,7 +608,15 @@ pub fn precompile(container: &[u8]) -> Result<bool, String> {
             .map_err(|e| e.to_string())
     };
     match CACHE.get() {
-        Some(cache) => cached_with_pack(cache, PACK.get(), &key_for(container), SOURCE, container, translate, true)?,
+        Some(cache) => cached_with_pack(
+            cache,
+            PACK.get(),
+            &key_for(container),
+            SOURCE,
+            container,
+            translate,
+            true,
+        )?,
         None => translate(container)?,
     };
     // (Counts other threads' misses too: the caller only adds them up.)
@@ -587,7 +632,15 @@ pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
             .map_err(|e| e.to_string())
     };
     match CACHE.get() {
-        Some(cache) => cached_with_pack(cache, PACK.get(), &key_for(container), SOURCE, container, translate, refresh_in_runs()),
+        Some(cache) => cached_with_pack(
+            cache,
+            PACK.get(),
+            &key_for(container),
+            SOURCE,
+            container,
+            translate,
+            refresh_in_runs(),
+        ),
         None => translate(container),
     }
 }
@@ -657,7 +710,9 @@ fn cached_with_pack(
         if !refresh {
             static SAID: AtomicBool = AtomicBool::new(false);
             if !SAID.swap(true, Ordering::Relaxed) {
-                tracing::info!("shader translations of an earlier build of the translator (same version) are served; `victory shaders` translates them again");
+                tracing::info!(
+                    "shader translations of an earlier build of the translator (same version) are served; `victory shaders` translates them again"
+                );
             }
             HITS.fetch_add(1, Ordering::Relaxed);
             return Ok(shader);
@@ -741,7 +796,9 @@ fn cached_by(
                 }
                 static SAID: AtomicBool = AtomicBool::new(false);
                 if !SAID.swap(true, Ordering::Relaxed) {
-                    tracing::info!("shader translations of an earlier build of the translator (same version) are served; `victory shaders` translates them again");
+                    tracing::info!(
+                        "shader translations of an earlier build of the translator (same version) are served; `victory shaders` translates them again"
+                    );
                 }
             }
             if let Some(old) = old.take() {
@@ -863,7 +920,16 @@ fn encode(s: &HostShader, source: &str) -> Vec<u8> {
     match &s.mesh_emulation {
         Some(emu) => {
             // 3: mesh as vertex shader, 2: an indexed emulation (`VICTORY_EMU_INDEXED`), else 1 as before.
-            word(&mut out, if emu.vs_mesh { 3 } else if emu.indexed { 2 } else { 1 });
+            word(
+                &mut out,
+                if emu.vs_mesh {
+                    3
+                } else if emu.indexed {
+                    2
+                } else {
+                    1
+                },
+            );
             word(&mut out, emu.vs_dxil.len() as u32);
             out.extend(&emu.vs_dxil);
             word(&mut out, emu.max_vertices);
@@ -956,16 +1022,16 @@ fn decode(bytes: &[u8]) -> Option<(HostShader, Vec<u8>)> {
     };
     r.0.is_empty().then_some((
         HostShader {
-        stage,
-        dxil,
-        user_data,
-        samplers,
-        static_samplers,
-        root_cbvs,
-        root_srvs,
-        root_uavs,
-        root_indexed_views,
-        mesh_emulation,
+            stage,
+            dxil,
+            user_data,
+            samplers,
+            static_samplers,
+            root_cbvs,
+            root_srvs,
+            root_uavs,
+            root_indexed_views,
+            mesh_emulation,
         },
         made_by,
     ))
@@ -1017,21 +1083,36 @@ mod tests {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(shader())
         };
-        assert_eq!(cached(&cache, &build, container, translate, false), Ok(shader()));
-        assert_eq!(cached(&cache, &build, container, translate, false), Ok(shader()));
+        assert_eq!(
+            cached(&cache, &build, container, translate, false),
+            Ok(shader())
+        );
+        assert_eq!(
+            cached(&cache, &build, container, translate, false),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 1, "the second came from disk");
 
         // Another build translates again.
-        assert_eq!(cached(&cache, &[8; 32], container, translate, false), Ok(shader()));
+        assert_eq!(
+            cached(&cache, &[8; 32], container, translate, false),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 2);
 
         // A damaged entry is a miss, translated and stored again.
         for e in walk(dir.path()) {
             std::fs::write(e, b"VSH3 broken").unwrap();
         }
-        assert_eq!(cached(&cache, &build, container, translate, false), Ok(shader()));
+        assert_eq!(
+            cached(&cache, &build, container, translate, false),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 3);
-        assert_eq!(cached(&cache, &build, container, translate, false), Ok(shader()));
+        assert_eq!(
+            cached(&cache, &build, container, translate, false),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 3);
 
         // Failures are not stored.
@@ -1073,7 +1154,10 @@ mod tests {
             vs_mesh: false,
         });
         let emu_bytes = encode(&emu_shader, "made by");
-        assert_eq!(decode(&emu_bytes), Some((emu_shader.clone(), b"made by".to_vec())));
+        assert_eq!(
+            decode(&emu_bytes),
+            Some((emu_shader.clone(), b"made by".to_vec()))
+        );
         if let Some(e) = emu_shader.mesh_emulation.as_mut() {
             e.indexed = true;
         }
@@ -1100,24 +1184,39 @@ mod tests {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(old())
         };
-        assert_eq!(cached_by(&cache, &build, "build a", container, first, false), Ok(old()));
+        assert_eq!(
+            cached_by(&cache, &build, "build a", container, first, false),
+            Ok(old())
+        );
         let now = |_: &[u8]| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(shader())
         };
         let (stale, refreshed, changed) = stale_counts();
         // The next build, same version: the old translation, not translated.
-        assert_eq!(cached_by(&cache, &build, "build b", container, now, false), Ok(old()));
+        assert_eq!(
+            cached_by(&cache, &build, "build b", container, now, false),
+            Ok(old())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 1);
         // Refreshing: translated again and kept.
-        assert_eq!(cached_by(&cache, &build, "build b", container, now, true), Ok(shader()));
+        assert_eq!(
+            cached_by(&cache, &build, "build b", container, now, true),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 2);
         // Now the entry is this build's: served when refreshing too.
-        assert_eq!(cached_by(&cache, &build, "build b", container, now, true), Ok(shader()));
+        assert_eq!(
+            cached_by(&cache, &build, "build b", container, now, true),
+            Ok(shader())
+        );
         assert_eq!(runs.load(Ordering::Relaxed), 2);
         // (Other tests count too; these at least.)
         let (s, r, c) = stale_counts();
-        assert!(s >= stale + 2 && r > refreshed && c > changed, "{s} {r} {c}");
+        assert!(
+            s >= stale + 2 && r > refreshed && c > changed,
+            "{s} {r} {c}"
+        );
     }
 
     #[test]
@@ -1139,21 +1238,50 @@ mod tests {
         assert_eq!(runs.load(Ordering::Relaxed), 1);
 
         let pack = ShaderPack::open(dir.path()).unwrap();
-        let got = cached_with_pack(&cache, Some(&pack), &build, "src-a", legacy_container, make_old, false).unwrap();
+        let got = cached_with_pack(
+            &cache,
+            Some(&pack),
+            &build,
+            "src-a",
+            legacy_container,
+            make_old,
+            false,
+        )
+        .unwrap();
         assert_eq!(got.dxil, b"v1 dxil");
-        assert_eq!(runs.load(Ordering::Relaxed), 1, "legacy loose file promoted without re-translating");
+        assert_eq!(
+            runs.load(Ordering::Relaxed),
+            1,
+            "legacy loose file promoted without re-translating"
+        );
 
         let make_new = |_: &[u8]| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(shader())
         };
         assert_eq!(
-            cached_with_pack(&cache, Some(&pack), &build, "src-a", new_container, make_new, false),
+            cached_with_pack(
+                &cache,
+                Some(&pack),
+                &build,
+                "src-a",
+                new_container,
+                make_new,
+                false
+            ),
             Ok(shader())
         );
         assert_eq!(runs.load(Ordering::Relaxed), 2);
         assert_eq!(
-            cached_with_pack(&cache, Some(&pack), &build, "src-a", new_container, make_new, false),
+            cached_with_pack(
+                &cache,
+                Some(&pack),
+                &build,
+                "src-a",
+                new_container,
+                make_new,
+                false
+            ),
             Ok(shader())
         );
         assert_eq!(runs.load(Ordering::Relaxed), 2);
@@ -1161,7 +1289,15 @@ mod tests {
         drop(pack);
         let pack2 = ShaderPack::open(dir.path()).unwrap();
         assert_eq!(
-            cached_with_pack(&cache, Some(&pack2), &build, "src-a", new_container, make_new, false),
+            cached_with_pack(
+                &cache,
+                Some(&pack2),
+                &build,
+                "src-a",
+                new_container,
+                make_new,
+                false
+            ),
             Ok(shader())
         );
         assert_eq!(runs.load(Ordering::Relaxed), 2);

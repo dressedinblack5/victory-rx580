@@ -39,7 +39,10 @@ fn compile_shader_replacements() {
     sources.sort();
 
     for p in &sources {
-        if matches!(p.extension().and_then(|e| e.to_str()), Some("hlsl" | "hlsli")) {
+        if matches!(
+            p.extension().and_then(|e| e.to_str()),
+            Some("hlsl" | "hlsli")
+        ) {
             println!("cargo:rerun-if-changed={}", p.display());
         }
     }

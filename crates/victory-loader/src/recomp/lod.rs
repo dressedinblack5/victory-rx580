@@ -25,16 +25,15 @@ const LOD_MUL_DIST_RVA: usize = 0x68b_d190;
 const TLS_LAZY_INIT_RVA: usize = 0x55d_b994;
 
 pub(crate) const COMPUTE_LOD_SCALE_PROLOGUE: &[u8] = &[
-    0x56, 0x57, 0x48, 0x83, 0xec, 0x58, 0xc5, 0xf8, 0x29, 0x7c, 0x24, 0x40,
-    0xc5, 0xf8, 0x29, 0x74, 0x24, 0x30, 0xc5, 0xf8, 0x28, 0xf1, 0xe8, 0xd5,
+    0x56, 0x57, 0x48, 0x83, 0xec, 0x58, 0xc5, 0xf8, 0x29, 0x7c, 0x24, 0x40, 0xc5, 0xf8, 0x29, 0x74,
+    0x24, 0x30, 0xc5, 0xf8, 0x28, 0xf1, 0xe8, 0xd5,
 ];
 
 /// First 15 bytes of `+0x1a7930` (stops right before `mov r9, gs:[0x58]` at
 /// `+0x1a793f` so verification passes identically before and after
 /// `crate::tls::redirect`).
 pub(crate) const GET_LOD_MULTIPLIERS_PROLOGUE: &[u8] = &[
-    0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x05, 0xed,
-    0x11, 0xc6, 0x06,
+    0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x05, 0xed, 0x11, 0xc6, 0x06,
 ];
 
 static IMAGE_BASE: AtomicUsize = AtomicUsize::new(0);
@@ -76,7 +75,11 @@ fn get_lod_multipliers_inner(
     mul_extra: f32,
     mul_dist: f32,
 ) -> (f32, f32) {
-    let mut a = if (tls_flags & 0x26) != 0 { state_100 } else { state_80 };
+    let mut a = if (tls_flags & 0x26) != 0 {
+        state_100
+    } else {
+        state_80
+    };
 
     // Exact bitmask match to `+0x1a79b4..+0x1a7a31`.
     let clamp_b = if cat <= 0x30 {
@@ -98,7 +101,11 @@ fn get_lod_multipliers_inner(
         false
     };
 
-    let b = if clamp_b { vminss_one(mul_dist) } else { mul_dist };
+    let b = if clamp_b {
+        vminss_one(mul_dist)
+    } else {
+        mul_dist
+    };
     (a, b)
 }
 
@@ -111,7 +118,8 @@ pub extern "win64" fn recomp_get_lod_multipliers(cat: u32, out_a: *mut f32, out_
         let state_100 = *((base + LOD_STATE_BASE_RVA + 0x100) as *const f32);
         let mul_extra = *((base + LOD_MUL_EXTRA_RVA) as *const f32);
         let mul_dist = *((base + LOD_MUL_DIST_RVA) as *const f32);
-        let (a, b) = get_lod_multipliers_inner(cat, flags, state_80, state_100, mul_extra, mul_dist);
+        let (a, b) =
+            get_lod_multipliers_inner(cat, flags, state_80, state_100, mul_extra, mul_dist);
         out_a.write(a);
         out_b.write(b);
     }
@@ -201,21 +209,48 @@ mod tests {
     #[test]
     fn get_lod_multipliers_matches_category_bitmasks_and_tls_flags() {
         // Category 0x23 (used by vic_ComputeLodScale): no extra mul, no clamp.
-        assert_eq!(get_lod_multipliers_inner(0x23, 0x00, 2.0, 4.0, 0.5, 3.0), (2.0, 3.0));
-        assert_eq!(get_lod_multipliers_inner(0x23, 0x20, 2.0, 4.0, 0.5, 3.0), (4.0, 3.0));
-        assert_eq!(get_lod_multipliers_inner(0x23, 0x02, 2.0, 4.0, 0.5, 3.0), (4.0, 3.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x23, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (2.0, 3.0)
+        );
+        assert_eq!(
+            get_lod_multipliers_inner(0x23, 0x20, 2.0, 4.0, 0.5, 3.0),
+            (4.0, 3.0)
+        );
+        assert_eq!(
+            get_lod_multipliers_inner(0x23, 0x02, 2.0, 4.0, 0.5, 3.0),
+            (4.0, 3.0)
+        );
 
         // Category 0x16 (bit 22 in 0x100001fc00000): clamps mul_dist to <= 1.0, no extra mul.
-        assert_eq!(get_lod_multipliers_inner(0x16, 0x00, 2.0, 4.0, 0.5, 3.0), (2.0, 1.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x16, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (2.0, 1.0)
+        );
         // Category 0x30 (bit 48): clamps mul_dist to <= 1.0.
-        assert_eq!(get_lod_multipliers_inner(0x30, 0x00, 2.0, 4.0, 0.5, 3.0), (2.0, 1.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x30, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (2.0, 1.0)
+        );
         // Category 0x12 (bit 18 in 0x80000040000): multiplies a by mul_extra, no clamp.
-        assert_eq!(get_lod_multipliers_inner(0x12, 0x00, 2.0, 4.0, 0.5, 3.0), (1.0, 3.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x12, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (1.0, 3.0)
+        );
         // Category 0x2b (bit 43 in 0x80000040000): multiplies a by mul_extra, no clamp.
-        assert_eq!(get_lod_multipliers_inner(0x2b, 0x00, 2.0, 4.0, 0.5, 3.0), (1.0, 3.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x2b, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (1.0, 3.0)
+        );
         // Category 0x55: clamps mul_dist to <= 1.0.
-        assert_eq!(get_lod_multipliers_inner(0x55, 0x00, 2.0, 4.0, 0.5, 3.0), (2.0, 1.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x55, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (2.0, 1.0)
+        );
         // Category 0x56: multiplies a by mul_extra, no clamp.
-        assert_eq!(get_lod_multipliers_inner(0x56, 0x00, 2.0, 4.0, 0.5, 3.0), (1.0, 3.0));
+        assert_eq!(
+            get_lod_multipliers_inner(0x56, 0x00, 2.0, 4.0, 0.5, 3.0),
+            (1.0, 3.0)
+        );
     }
 }

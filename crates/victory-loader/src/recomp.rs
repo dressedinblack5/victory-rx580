@@ -117,7 +117,11 @@ impl Config {
     ) -> Self {
         let mut cfg = Self::default();
         if let Some(spec) = master {
-            for part in spec.split([',', ';', ' ']).map(str::trim).filter(|s| !s.is_empty()) {
+            for part in spec
+                .split([',', ';', ' '])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 match part.to_ascii_lowercase().as_str() {
                     "1" | "on" | "all" | "true" => {
                         cfg.tables = true;
@@ -289,7 +293,10 @@ pub(crate) struct DetourPool {
 #[cfg(windows)]
 impl DetourPool {
     pub(crate) fn new(near_addr: usize) -> Option<Self> {
-        Some(Self { base: crate::console_insn::near(near_addr)?, used: 0 })
+        Some(Self {
+            base: crate::console_insn::near(near_addr)?,
+            used: 0,
+        })
     }
 
     /// Allocates 16-byte-aligned stub space and writes a `tail_jump_stub` to
@@ -344,7 +351,12 @@ unsafe fn write_code(at: usize, code: &[u8]) -> Result<(), &'static str> {
 /// # Safety
 /// The image of `size` bytes at `base` is mapped.
 #[cfg(windows)]
-unsafe fn matches_code(base: usize, size: usize, offset: usize, bytes: &[u8]) -> Result<bool, &'static str> {
+unsafe fn matches_code(
+    base: usize,
+    size: usize,
+    offset: usize,
+    bytes: &[u8],
+) -> Result<bool, &'static str> {
     if offset.checked_add(bytes.len()).is_none_or(|end| end > size) {
         return Err("outside the image");
     }
@@ -353,7 +365,11 @@ unsafe fn matches_code(base: usize, size: usize, offset: usize, bytes: &[u8]) ->
 }
 
 #[cfg(windows)]
-pub(crate) unsafe fn verify_target(base: usize, size: usize, target: &FunctionTarget) -> RecompStatus {
+pub(crate) unsafe fn verify_target(
+    base: usize,
+    size: usize,
+    target: &FunctionTarget,
+) -> RecompStatus {
     if target.prologue.len() < 5 {
         return RecompStatus::Failed("prologue signature shorter than 5-byte jump");
     }
@@ -373,7 +389,12 @@ pub(crate) unsafe fn verify_target(base: usize, size: usize, target: &FunctionTa
 /// `base + target.offset` yet. `target.replacement` must point to a valid
 /// `extern "win64"` function with matching ABI that does not unwind.
 #[cfg(windows)]
-pub(crate) unsafe fn install_detour(base: usize, size: usize, pool: &mut DetourPool, target: &FunctionTarget) -> RecompStatus {
+pub(crate) unsafe fn install_detour(
+    base: usize,
+    size: usize,
+    pool: &mut DetourPool,
+    target: &FunctionTarget,
+) -> RecompStatus {
     // SAFETY: delegated to caller.
     let verified = unsafe { verify_target(base, size, target) };
     if verified != RecompStatus::Done {
@@ -479,8 +500,12 @@ pub fn log_periodic(frames: f64) {
     let d_gfx = cur.gfx_tables.saturating_sub(prev.gfx_tables);
     let d_cmp = cur.cmp_tables.saturating_sub(prev.cmp_tables);
     let d_pers = cur.persistent_copies.saturating_sub(prev.persistent_copies);
-    let d_w = cur.descriptors_written.saturating_sub(prev.descriptors_written);
-    let d_skip = cur.descriptors_skipped_same.saturating_sub(prev.descriptors_skipped_same);
+    let d_w = cur
+        .descriptors_written
+        .saturating_sub(prev.descriptors_written);
+    let d_skip = cur
+        .descriptors_skipped_same
+        .saturating_sub(prev.descriptors_skipped_same);
     let d_cbv_elided = cur.cbv_marks_elided.saturating_sub(prev.cbv_marks_elided);
     let d_rf = cur.ring_fast_allocs.saturating_sub(prev.ring_fast_allocs);
     let d_rs = cur.ring_slow_allocs.saturating_sub(prev.ring_slow_allocs);
@@ -494,7 +519,11 @@ pub fn log_periodic(frames: f64) {
     }
     let f = frames.max(1.0);
     let total_desc = d_w + d_skip;
-    let skip_pct = if total_desc > 0 { (d_skip as f64 * 100.0) / total_desc as f64 } else { 0.0 };
+    let skip_pct = if total_desc > 0 {
+        (d_skip as f64 * 100.0) / total_desc as f64
+    } else {
+        0.0
+    };
     tracing::info!(
         "surgical recomp per frame: tables {:.0} gfx / {:.0} cmp / {:.0} persistent, descriptors {:.0} written ({:.0} cbv marks elided) / {:.0} elided ({skip_pct:.1}%), ring {:.0} fast / {:.1} slow, heap0/2 +{d_ma}/-{d_mf} (total +{}/-{})",
         d_gfx as f64 / f,
@@ -514,11 +543,23 @@ pub fn log_periodic(frames: f64) {
 /// ran.
 pub fn log_summary() {
     let s = stats_snapshot();
-    if s.gfx_tables + s.cmp_tables + s.persistent_copies + s.ring_fast_allocs + s.ring_slow_allocs + s.ring_page_incs + s.mem_allocs == 0 {
+    if s.gfx_tables
+        + s.cmp_tables
+        + s.persistent_copies
+        + s.ring_fast_allocs
+        + s.ring_slow_allocs
+        + s.ring_page_incs
+        + s.mem_allocs
+        == 0
+    {
         return;
     }
     let total_desc = s.descriptors_written + s.descriptors_skipped_same;
-    let skip_pct = if total_desc > 0 { (s.descriptors_skipped_same as f64 * 100.0) / total_desc as f64 } else { 0.0 };
+    let skip_pct = if total_desc > 0 {
+        (s.descriptors_skipped_same as f64 * 100.0) / total_desc as f64
+    } else {
+        0.0
+    };
     tracing::info!(
         gfx_tables = s.gfx_tables,
         cmp_tables = s.cmp_tables,
@@ -584,7 +625,8 @@ pub unsafe fn apply_with_config(
     let mut applied = Applied::default();
     if cfg.tables {
         // SAFETY: delegated to caller.
-        let (primary_ok, persistent) = unsafe { tables::install(base, size, marks_addr, cfg.skip_same, &mut pool) };
+        let (primary_ok, persistent) =
+            unsafe { tables::install(base, size, marks_addr, cfg.skip_same, &mut pool) };
         applied.tables_active = primary_ok;
         applied.persistent_replaced = persistent;
         if primary_ok {
@@ -599,21 +641,31 @@ pub unsafe fn apply_with_config(
                 "surgical recomp [tables]: active"
             );
         } else {
-            tracing::warn!("surgical recomp [tables]: prologue verification failed; falling back to descriptor_sites");
+            tracing::warn!(
+                "surgical recomp [tables]: prologue verification failed; falling back to descriptor_sites"
+            );
         }
     }
     if cfg.ring {
         // SAFETY: delegated to caller.
-        let (replaced, entries_owned) = unsafe { ring::install(base, size, cbv_min_align, &mut pool) };
+        let (replaced, entries_owned) =
+            unsafe { ring::install(base, size, cbv_min_align, &mut pool) };
         applied.ring_replaced = replaced;
         applied.ring_entries_owned = entries_owned;
         if replaced > 0 {
             println!(
                 "surgical recomp [ring]: {replaced} of 4 constant-ring functions replaced in Rust (min_align={cbv_min_align})"
             );
-            tracing::info!(replaced, entries_owned, cbv_min_align, "surgical recomp [ring]: active");
+            tracing::info!(
+                replaced,
+                entries_owned,
+                cbv_min_align,
+                "surgical recomp [ring]: active"
+            );
         } else {
-            tracing::warn!("surgical recomp [ring]: prologue verification failed; leaving title ring untouched");
+            tracing::warn!(
+                "surgical recomp [ring]: prologue verification failed; leaving title ring untouched"
+            );
         }
     }
     if cfg.readback > 0 {
@@ -628,7 +680,9 @@ pub unsafe fn apply_with_config(
             );
             tracing::info!(mode = cfg.readback, "surgical recomp [mem]: active");
         } else {
-            tracing::warn!("surgical recomp [mem]: prologue verification failed; readback classification off");
+            tracing::warn!(
+                "surgical recomp [mem]: prologue verification failed; readback classification off"
+            );
         }
     }
     if cfg.sync {
@@ -636,7 +690,9 @@ pub unsafe fn apply_with_config(
         let replaced = unsafe { sync::apply(base, size, &mut pool) };
         applied.sync_replaced = replaced;
         if replaced > 0 {
-            println!("surgical recomp [sync]: {replaced} of 5 lock/MPMC/streaming-bit functions replaced in Rust");
+            println!(
+                "surgical recomp [sync]: {replaced} of 5 lock/MPMC/streaming-bit functions replaced in Rust"
+            );
             tracing::info!(replaced, "surgical recomp [sync]: active");
         }
     }
@@ -645,7 +701,9 @@ pub unsafe fn apply_with_config(
         let replaced = unsafe { render::apply(base, size, &mut pool) };
         applied.render_replaced = replaced;
         if replaced > 0 {
-            println!("surgical recomp [render]: {replaced} of 6 render-thread binding/clear/indirect functions replaced in Rust");
+            println!(
+                "surgical recomp [render]: {replaced} of 6 render-thread binding/clear/indirect functions replaced in Rust"
+            );
             tracing::info!(replaced, "surgical recomp [render]: active");
         }
     }
@@ -654,7 +712,9 @@ pub unsafe fn apply_with_config(
         let replaced = unsafe { lookup::apply(base, size, &mut pool) };
         applied.lookup_replaced = replaced;
         if replaced > 0 {
-            println!("surgical recomp [lookup]: {replaced} of 2 hot lookup functions replaced in Rust");
+            println!(
+                "surgical recomp [lookup]: {replaced} of 2 hot lookup functions replaced in Rust"
+            );
             tracing::info!(replaced, "surgical recomp [lookup]: active");
         }
     }
@@ -663,7 +723,9 @@ pub unsafe fn apply_with_config(
         let replaced = unsafe { alloc::apply(base, size, &mut pool) };
         applied.alloc_replaced = replaced;
         if replaced > 0 {
-            println!("surgical recomp [alloc]: {replaced} of 3 LCM-bump & relative-align functions replaced in Rust");
+            println!(
+                "surgical recomp [alloc]: {replaced} of 3 LCM-bump & relative-align functions replaced in Rust"
+            );
             tracing::info!(replaced, "surgical recomp [alloc]: active");
         }
     }
@@ -672,7 +734,9 @@ pub unsafe fn apply_with_config(
         let replaced = unsafe { lod::apply(base, size, &mut pool) };
         applied.lod_replaced = replaced;
         if replaced > 0 {
-            println!("surgical recomp [lod]: {replaced} of 2 LOD scale & multiplier functions replaced in Rust");
+            println!(
+                "surgical recomp [lod]: {replaced} of 2 LOD scale & multiplier functions replaced in Rust"
+            );
             tracing::info!(replaced, "surgical recomp [lod]: active");
         }
     }
@@ -700,7 +764,18 @@ mod tests {
             }
         );
         assert_eq!(
-            Config::parse(Some("1"), None, None, None, None, None, None, None, None, None),
+            Config::parse(
+                Some("1"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ),
             Config {
                 tables: true,
                 ring: true,
@@ -714,7 +789,18 @@ mod tests {
             }
         );
         assert_eq!(
-            Config::parse(Some("2"), None, None, None, None, None, None, None, None, None),
+            Config::parse(
+                Some("2"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ),
             Config {
                 tables: true,
                 ring: true,
@@ -728,7 +814,18 @@ mod tests {
             }
         );
         assert_eq!(
-            Config::parse(Some("tables,sync,alloc"), None, None, None, None, None, None, None, None, Some("1")),
+            Config::parse(
+                Some("tables,sync,alloc"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("1")
+            ),
             Config {
                 tables: true,
                 ring: false,
@@ -742,7 +839,18 @@ mod tests {
             }
         );
         assert_eq!(
-            Config::parse(Some("1"), Some("0"), None, Some("2"), None, Some("0"), None, None, Some("0"), None),
+            Config::parse(
+                Some("1"),
+                Some("0"),
+                None,
+                Some("2"),
+                None,
+                Some("0"),
+                None,
+                None,
+                Some("0"),
+                None
+            ),
             Config {
                 tables: false,
                 ring: true,
@@ -756,7 +864,18 @@ mod tests {
             }
         );
         assert_eq!(
-            Config::parse(Some("0"), None, None, Some("1"), None, None, Some("1"), None, Some("1"), None),
+            Config::parse(
+                Some("0"),
+                None,
+                None,
+                Some("1"),
+                None,
+                None,
+                Some("1"),
+                None,
+                Some("1"),
+                None
+            ),
             Config {
                 tables: false,
                 ring: false,
@@ -776,21 +895,37 @@ mod tests {
         let addr = 0x1122_3344_5566_7788usize;
         let stub = tail_jump_stub(addr);
         assert_eq!(&stub[..6], &[0xff, 0x25, 0x00, 0x00, 0x00, 0x00]);
-        assert_eq!(u64::from_le_bytes(stub[6..14].try_into().unwrap()), addr as u64);
+        assert_eq!(
+            u64::from_le_bytes(stub[6..14].try_into().unwrap()),
+            addr as u64
+        );
     }
 
     #[cfg(windows)]
     #[test]
     fn detour_transfers_control_with_full_win64_abi() {
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
 
         extern "win64" fn replacement(a: u64, b: u64, c: u64, d: u64) -> u64 {
-            a.wrapping_mul(3).wrapping_add(b.wrapping_mul(5)).wrapping_add(c.wrapping_mul(7)).wrapping_add(d.wrapping_mul(11))
+            a.wrapping_mul(3)
+                .wrapping_add(b.wrapping_mul(5))
+                .wrapping_add(c.wrapping_mul(7))
+                .wrapping_add(d.wrapping_mul(11))
         }
 
-        const ORIG: [u8; 16] = [0x48, 0x83, 0xec, 0x28, 0x31, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc];
+        const ORIG: [u8; 16] = [
+            0x48, 0x83, 0xec, 0x28, 0x31, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3, 0xcc, 0xcc, 0xcc,
+            0xcc, 0xcc,
+        ];
         unsafe {
-            let mem = VirtualAlloc(std::ptr::null(), 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8;
+            let mem = VirtualAlloc(
+                std::ptr::null(),
+                0x10000,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as *mut u8;
             assert!(!mem.is_null());
             let off = 0x1000usize;
             std::ptr::copy_nonoverlapping(ORIG.as_ptr(), mem.add(off), ORIG.len());
@@ -802,12 +937,18 @@ mod tests {
                 prologue: &ORIG[..11],
                 replacement: replacement as *const () as usize,
             };
-            assert_eq!(install_detour(mem as usize, 0x10000, &mut pool, &target), RecompStatus::Done);
+            assert_eq!(
+                install_detour(mem as usize, 0x10000, &mut pool, &target),
+                RecompStatus::Done
+            );
 
             let f: extern "win64" fn(u64, u64, u64, u64) -> u64 = std::mem::transmute(mem.add(off));
             assert_eq!(f(2, 3, 5, 7), 2 * 3 + 3 * 5 + 5 * 7 + 7 * 11);
 
-            assert_eq!(install_detour(mem as usize, 0x10000, &mut pool, &target), RecompStatus::Differs);
+            assert_eq!(
+                install_detour(mem as usize, 0x10000, &mut pool, &target),
+                RecompStatus::Differs
+            );
 
             VirtualFree(mem.cast(), 0, MEM_RELEASE);
         }
@@ -821,8 +962,10 @@ mod tests {
         };
         let bytes = std::fs::read(&path).expect("read VICTORY_TEST_GAME_EXE");
         let pe_off = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
-        let num_sec = u16::from_le_bytes(bytes[pe_off + 6..pe_off + 8].try_into().unwrap()) as usize;
-        let opt_sz = u16::from_le_bytes(bytes[pe_off + 20..pe_off + 22].try_into().unwrap()) as usize;
+        let num_sec =
+            u16::from_le_bytes(bytes[pe_off + 6..pe_off + 8].try_into().unwrap()) as usize;
+        let opt_sz =
+            u16::from_le_bytes(bytes[pe_off + 20..pe_off + 22].try_into().unwrap()) as usize;
         let sec_start = pe_off + 24 + opt_sz;
         let sections: Vec<(usize, usize, usize, usize)> = (0..num_sec)
             .map(|i| {
@@ -847,35 +990,151 @@ mod tests {
 
         // Verify all 29 surgical recomp target prologues match bit-for-bit at their RVAs.
         for (name, rva, expected) in [
-            ("vic_FillGraphicsDescriptorTable", tables::GFX_TABLE_FILL_RVA, tables::GFX_PROLOGUE),
-            ("vic_FillComputeDescriptorTable", tables::CMP_TABLE_FILL_RVA, tables::CMP_PROLOGUE),
-            ("vic_CopySrvRecordGated", tables::COPY_SRV_GATED_RVA, tables::COPY_SRV_PROLOGUE),
-            ("vic_CopyCbvRecordGated", tables::COPY_CBV_GATED_RVA, tables::COPY_CBV_PROLOGUE),
-            ("vic_CopyUavRecordGated", tables::COPY_UAV_GATED_RVA, tables::COPY_UAV_PROLOGUE),
-            ("vic_ConstantRingBumpAllocFast", ring::RING_BUMP_FAST_RVA, ring::BUMP_FAST_PROLOGUE),
-            ("vic_ConstantRingIncPageUsers", ring::RING_INC_USERS_RVA, ring::INC_USERS_PROLOGUE),
-            ("vic_ConstantRingAllocGraphics", ring::RING_ALLOC_GFX_RVA, ring::ALLOC_GFX_PROLOGUE),
-            ("vic_ConstantRingAllocCompute", ring::RING_ALLOC_CMP_RVA, ring::ALLOC_CMP_PROLOGUE),
-            ("vic_AllocResourceMemoryFromHeap0or2", mem::ALLOC_HEAP0OR2_RVA, mem::ALLOC_HEAP0OR2_PROLOGUE),
-            ("vic_FreeResourceMemoryFromHeap0or2", mem::FREE_HEAP0OR2_RVA, mem::FREE_HEAP0OR2_PROLOGUE),
-            ("vic_CriticalSectionLock", sync::CRIT_SECTION_LOCK_RVA, sync::CRIT_SECTION_LOCK_PROLOGUE),
-            ("vic_MpmcPriorityPop", sync::MPMC_PRIORITY_POP_RVA, sync::MPMC_PRIORITY_POP_PROLOGUE),
-            ("vic_MpmcDrainQueue", sync::MPMC_DRAIN_QUEUE_RVA, sync::MPMC_DRAIN_QUEUE_PROLOGUE),
-            ("vic_MarkStreamingBit", sync::MARK_STREAMING_BIT_RVA, sync::MARK_STREAMING_BIT_PROLOGUE),
-            ("vic_MarkStreamingBitRaw", sync::MARK_STREAMING_RAW_RVA, sync::MARK_STREAMING_RAW_PROLOGUE),
-            ("vic_BindShaderMaterialParams", render::BIND_SHADER_PARAMS_RVA, render::BIND_SHADER_PARAMS_PROLOGUE),
-            ("vic_ClearBoundDescriptorSlots", render::CLEAR_BOUND_SLOTS_RVA, render::CLEAR_BOUND_SLOTS_PROLOGUE),
-            ("vic_BindGraphicsDescriptorTables", render::BIND_GFX_TABLES_RVA, render::BIND_GFX_TABLES_PROLOGUE),
-            ("vic_BindComputeDescriptorTables", render::BIND_CMP_TABLES_RVA, render::BIND_CMP_TABLES_PROLOGUE),
-            ("vic_IndirectDrawDispatch", render::INDIRECT_DRAW_DISPATCH_RVA, render::INDIRECT_DRAW_DISPATCH_PROLOGUE),
-            ("vic_IndirectDrawOffset", render::INDIRECT_DRAW_OFFSET_RVA, render::INDIRECT_DRAW_OFFSET_PROLOGUE),
-            ("vic_LookupShaderParamSet", lookup::LOOKUP_SHADER_PARAM_RVA, lookup::LOOKUP_SHADER_PARAM_PROLOGUE),
-            ("vic_OpenHashLookupU32", lookup::OPEN_HASH_LOOKUP_U32_RVA, lookup::OPEN_HASH_LOOKUP_U32_PROLOGUE),
-            ("vic_AllocLcmBump", alloc::ALLOC_LCM_BUMP_RVA, alloc::ALLOC_LCM_BUMP_PROLOGUE),
-            ("vic_AlignDownRel", alloc::ALIGN_DOWN_REL_RVA, alloc::ALIGN_DOWN_REL_PROLOGUE),
-            ("vic_AlignUpRel", alloc::ALIGN_UP_REL_RVA, alloc::ALIGN_UP_REL_PROLOGUE),
-            ("vic_ComputeLodScale", lod::COMPUTE_LOD_SCALE_RVA, lod::COMPUTE_LOD_SCALE_PROLOGUE),
-            ("vic_GetLodMultipliers", lod::GET_LOD_MULTIPLIERS_RVA, lod::GET_LOD_MULTIPLIERS_PROLOGUE),
+            (
+                "vic_FillGraphicsDescriptorTable",
+                tables::GFX_TABLE_FILL_RVA,
+                tables::GFX_PROLOGUE,
+            ),
+            (
+                "vic_FillComputeDescriptorTable",
+                tables::CMP_TABLE_FILL_RVA,
+                tables::CMP_PROLOGUE,
+            ),
+            (
+                "vic_CopySrvRecordGated",
+                tables::COPY_SRV_GATED_RVA,
+                tables::COPY_SRV_PROLOGUE,
+            ),
+            (
+                "vic_CopyCbvRecordGated",
+                tables::COPY_CBV_GATED_RVA,
+                tables::COPY_CBV_PROLOGUE,
+            ),
+            (
+                "vic_CopyUavRecordGated",
+                tables::COPY_UAV_GATED_RVA,
+                tables::COPY_UAV_PROLOGUE,
+            ),
+            (
+                "vic_ConstantRingBumpAllocFast",
+                ring::RING_BUMP_FAST_RVA,
+                ring::BUMP_FAST_PROLOGUE,
+            ),
+            (
+                "vic_ConstantRingIncPageUsers",
+                ring::RING_INC_USERS_RVA,
+                ring::INC_USERS_PROLOGUE,
+            ),
+            (
+                "vic_ConstantRingAllocGraphics",
+                ring::RING_ALLOC_GFX_RVA,
+                ring::ALLOC_GFX_PROLOGUE,
+            ),
+            (
+                "vic_ConstantRingAllocCompute",
+                ring::RING_ALLOC_CMP_RVA,
+                ring::ALLOC_CMP_PROLOGUE,
+            ),
+            (
+                "vic_AllocResourceMemoryFromHeap0or2",
+                mem::ALLOC_HEAP0OR2_RVA,
+                mem::ALLOC_HEAP0OR2_PROLOGUE,
+            ),
+            (
+                "vic_FreeResourceMemoryFromHeap0or2",
+                mem::FREE_HEAP0OR2_RVA,
+                mem::FREE_HEAP0OR2_PROLOGUE,
+            ),
+            (
+                "vic_CriticalSectionLock",
+                sync::CRIT_SECTION_LOCK_RVA,
+                sync::CRIT_SECTION_LOCK_PROLOGUE,
+            ),
+            (
+                "vic_MpmcPriorityPop",
+                sync::MPMC_PRIORITY_POP_RVA,
+                sync::MPMC_PRIORITY_POP_PROLOGUE,
+            ),
+            (
+                "vic_MpmcDrainQueue",
+                sync::MPMC_DRAIN_QUEUE_RVA,
+                sync::MPMC_DRAIN_QUEUE_PROLOGUE,
+            ),
+            (
+                "vic_MarkStreamingBit",
+                sync::MARK_STREAMING_BIT_RVA,
+                sync::MARK_STREAMING_BIT_PROLOGUE,
+            ),
+            (
+                "vic_MarkStreamingBitRaw",
+                sync::MARK_STREAMING_RAW_RVA,
+                sync::MARK_STREAMING_RAW_PROLOGUE,
+            ),
+            (
+                "vic_BindShaderMaterialParams",
+                render::BIND_SHADER_PARAMS_RVA,
+                render::BIND_SHADER_PARAMS_PROLOGUE,
+            ),
+            (
+                "vic_ClearBoundDescriptorSlots",
+                render::CLEAR_BOUND_SLOTS_RVA,
+                render::CLEAR_BOUND_SLOTS_PROLOGUE,
+            ),
+            (
+                "vic_BindGraphicsDescriptorTables",
+                render::BIND_GFX_TABLES_RVA,
+                render::BIND_GFX_TABLES_PROLOGUE,
+            ),
+            (
+                "vic_BindComputeDescriptorTables",
+                render::BIND_CMP_TABLES_RVA,
+                render::BIND_CMP_TABLES_PROLOGUE,
+            ),
+            (
+                "vic_IndirectDrawDispatch",
+                render::INDIRECT_DRAW_DISPATCH_RVA,
+                render::INDIRECT_DRAW_DISPATCH_PROLOGUE,
+            ),
+            (
+                "vic_IndirectDrawOffset",
+                render::INDIRECT_DRAW_OFFSET_RVA,
+                render::INDIRECT_DRAW_OFFSET_PROLOGUE,
+            ),
+            (
+                "vic_LookupShaderParamSet",
+                lookup::LOOKUP_SHADER_PARAM_RVA,
+                lookup::LOOKUP_SHADER_PARAM_PROLOGUE,
+            ),
+            (
+                "vic_OpenHashLookupU32",
+                lookup::OPEN_HASH_LOOKUP_U32_RVA,
+                lookup::OPEN_HASH_LOOKUP_U32_PROLOGUE,
+            ),
+            (
+                "vic_AllocLcmBump",
+                alloc::ALLOC_LCM_BUMP_RVA,
+                alloc::ALLOC_LCM_BUMP_PROLOGUE,
+            ),
+            (
+                "vic_AlignDownRel",
+                alloc::ALIGN_DOWN_REL_RVA,
+                alloc::ALIGN_DOWN_REL_PROLOGUE,
+            ),
+            (
+                "vic_AlignUpRel",
+                alloc::ALIGN_UP_REL_RVA,
+                alloc::ALIGN_UP_REL_PROLOGUE,
+            ),
+            (
+                "vic_ComputeLodScale",
+                lod::COMPUTE_LOD_SCALE_RVA,
+                lod::COMPUTE_LOD_SCALE_PROLOGUE,
+            ),
+            (
+                "vic_GetLodMultipliers",
+                lod::GET_LOD_MULTIPLIERS_RVA,
+                lod::GET_LOD_MULTIPLIERS_PROLOGUE,
+            ),
         ] {
             let slice = rva_bytes(rva, expected.len());
             assert_eq!(slice, expected, "{name} prologue mismatch at {rva:#x}");

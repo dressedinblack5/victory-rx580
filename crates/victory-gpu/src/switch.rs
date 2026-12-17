@@ -539,8 +539,12 @@ pub(crate) fn read_live(text: &str) {
     let mut title_highest = 0usize;
     let mut title_low = 0usize;
     for line in text.lines() {
-        let Some(rest) = line.trim().strip_prefix('@') else { continue };
-        let Some((k, v)) = rest.split_once('=') else { continue };
+        let Some(rest) = line.trim().strip_prefix('@') else {
+            continue;
+        };
+        let Some((k, v)) = rest.split_once('=') else {
+            continue;
+        };
         let k = k.trim();
         let v = v.trim();
         if k.eq_ignore_ascii_case("title_low") {
@@ -622,7 +626,10 @@ pub(crate) fn read_live(text: &str) {
     }
     LIVE_LATE_WAIT_LISTS.store(late_lists, Relaxed);
     if LIVE_VIEW_THREADS.swap(view_threads, Relaxed) != view_threads {
-        tracing::info!(view_threads, "live @view_threads changed (0 = the started count)");
+        tracing::info!(
+            view_threads,
+            "live @view_threads changed (0 = the started count)"
+        );
     }
     LIVE_TITLE_HIGHEST.store(title_highest, Relaxed);
     LIVE_TITLE_LOW.store(title_low, Relaxed);
@@ -899,7 +906,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn live_flags_parse_and_override() {
-        use super::{DefaultGroup, LIVE_KEYS, LiveFlag, fps_wave_host_on, live_or, read_live, resolve_live};
+        use super::{
+            DefaultGroup, LIVE_KEYS, LiveFlag, fps_wave_host_on, live_or, read_live, resolve_live,
+        };
 
         // Verify exact v0.2.8 defaults pack membership (28 CPU + 5 GPU = 33).
         let cpu_count = LIVE_KEYS

@@ -172,21 +172,27 @@ impl Asm {
     pub(crate) fn sop1(&mut self, name: &str, d: u8, s: Src) {
         let mut l = None;
         let c = self.code(s, &mut l);
-        let w = 0b1_0111_1101 << 23 | u32::from(d) << 16 | opcode(Encoding::Sop1, name) << 8 | c & 0xFF;
+        let w =
+            0b1_0111_1101 << 23 | u32::from(d) << 16 | opcode(Encoding::Sop1, name) << 8 | c & 0xFF;
         self.finish(&[w], l);
     }
 
     pub(crate) fn sop2(&mut self, name: &str, d: u8, a: Src, b: Src) {
         let mut l = None;
         let (a, b) = (self.code(a, &mut l), self.code(b, &mut l));
-        let w = 0b10 << 30 | opcode(Encoding::Sop2, name) << 23 | u32::from(d) << 16 | (b & 0xFF) << 8 | a & 0xFF;
+        let w = 0b10 << 30
+            | opcode(Encoding::Sop2, name) << 23
+            | u32::from(d) << 16
+            | (b & 0xFF) << 8
+            | a & 0xFF;
         self.finish(&[w], l);
     }
 
     pub(crate) fn sopc(&mut self, name: &str, a: Src, b: Src) {
         let mut l = None;
         let (a, b) = (self.code(a, &mut l), self.code(b, &mut l));
-        let w = 0b1_0111_1110 << 23 | opcode(Encoding::Sopc, name) << 16 | (b & 0xFF) << 8 | a & 0xFF;
+        let w =
+            0b1_0111_1110 << 23 | opcode(Encoding::Sopc, name) << 16 | (b & 0xFF) << 8 | a & 0xFF;
         self.finish(&[w], l);
     }
 
@@ -226,7 +232,10 @@ impl Asm {
         for (i, &x) in s.iter().enumerate() {
             w1 |= self.code(x, &mut l) << (9 * i);
         }
-        let w0 = 0b11_0101 << 26 | opcode(Encoding::Vop3, name) << 16 | u32::from(sdst) << 8 | u32::from(dst);
+        let w0 = 0b11_0101 << 26
+            | opcode(Encoding::Vop3, name) << 16
+            | u32::from(sdst) << 8
+            | u32::from(dst);
         self.finish(&[w0, w1], l);
     }
 
@@ -249,7 +258,10 @@ pub(crate) const BASES_MAGIC: u32 = 0xF01D_BA5E;
 
 /// The VGPR bases a folded program's code ends with ([`BASES_MAGIC`]), by byte offset.
 pub(crate) fn vgpr_bases(code: &[u8]) -> Vec<(usize, (u16, u16))> {
-    let word = |i: usize| code.get(4 * i..4 * i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
+    let word = |i: usize| {
+        code.get(4 * i..4 * i + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")))
+    };
     let n = code.len() / 4;
     if n < 2 || word(n - 1) != Some(BASES_MAGIC) {
         return Vec::new();
@@ -426,7 +438,13 @@ fn mask9(code: u32, half: Half, x: &Spare, side: &mut Side) -> Result<u32, Why> 
 }
 
 /// The copy of VALU instruction `inst` for `half`.
-fn valu_copy(inst: &Instruction, name: &str, half: Half, x: &Spare, t: &mut Twin) -> Result<Side, Why> {
+fn valu_copy(
+    inst: &Instruction,
+    name: &str,
+    half: Half,
+    x: &Spare,
+    t: &mut Twin,
+) -> Result<Side, Why> {
     let Fields::Valu(v) = inst.fields(true) else {
         unreachable!("a VALU encoding")
     };
@@ -590,7 +608,8 @@ fn valu_copy(inst: &Instruction, name: &str, half: Half, x: &Spare, t: &mut Twin
         if matches!(src0, 0xF9 | 0xFA | 0xE9 | 0xEA) {
             return Err(NEEDS_SWAP);
         }
-        let op = u32::from(gfx10::opcode(Encoding::Vop3, name).ok_or("an opcode without a VOP3 form")?);
+        let op =
+            u32::from(gfx10::opcode(Encoding::Vop3, name).ok_or("an opcode without a VOP3 form")?);
         let vsrc1 = 256 + (w[0] >> 9 & 0xFF);
         let hi = u32::from(VCC_HI);
         let (dst, sdst, src2) = match inst.encoding {
@@ -622,7 +641,13 @@ fn mbcnt(inst: &Instruction, name: &str, x: &Spare) -> Result<Twin, Why> {
     let mut t = Twin::default();
     let w = &inst.words;
     let lit = w.get(2).copied();
-    let src = |code: u32| if code == 255 { Src::Lit(lit.unwrap_or(0)) } else { Src::Code(code as u16) };
+    let src = |code: u32| {
+        if code == 255 {
+            Src::Lit(lit.unwrap_or(0))
+        } else {
+            Src::Code(code as u16)
+        }
+    };
     let d = (w[0] & 0xFF) as u8;
     let (f0, f1) = (w[1] & 0x1FF, w[1] >> 9 & 0x1FF);
     let hi = name == "v_mbcnt_hi_u32_b32";
@@ -651,9 +676,11 @@ fn mbcnt(inst: &Instruction, name: &str, x: &Spare) -> Result<Twin, Why> {
 fn writes_memory(inst: &Instruction, name: &str) -> bool {
     match inst.encoding {
         Encoding::Ds => !(name.starts_with("ds_read") || name.starts_with("ds_swizzle")),
-        Encoding::Mubuf | Encoding::Mtbuf | Encoding::Flat | Encoding::Global | Encoding::Scratch => {
-            !name.contains("_load_")
-        }
+        Encoding::Mubuf
+        | Encoding::Mtbuf
+        | Encoding::Flat
+        | Encoding::Global
+        | Encoding::Scratch => !name.contains("_load_"),
         Encoding::Mimg => {
             !(name.starts_with("image_load")
                 || name.starts_with("image_sample")
@@ -677,9 +704,10 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
     };
     let mut reads = Vec::new();
     let mut check = |op: &Operand| match *op {
-        Operand::Scalar { code: EXEC_LO | EXEC_HI | VCC_LO | VCC_HI, .. } => {
-            Err("EXEC or VCC as a memory instruction's operand")
-        }
+        Operand::Scalar {
+            code: EXEC_LO | EXEC_HI | VCC_LO | VCC_HI,
+            ..
+        } => Err("EXEC or VCC as a memory instruction's operand"),
         Operand::Scalar { code, dwords } if code != NULL => {
             reads.extend(code..code + dwords);
             Ok(())
@@ -687,7 +715,13 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
         _ => Ok(()),
     };
     match inst.fields(true) {
-        Fields::Ds { dst, addr, data, gds, .. } => {
+        Fields::Ds {
+            dst,
+            addr,
+            data,
+            gds,
+            ..
+        } => {
             if gds
                 || name.contains("addtid")
                 || name.starts_with("ds_gws")
@@ -708,7 +742,15 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
                 byte(&mut w, 1, 24)?;
             }
         }
-        Fields::Buffer { data, offen, idxen, lds, soffset, rsrc, .. } => {
+        Fields::Buffer {
+            data,
+            offen,
+            idxen,
+            lds,
+            soffset,
+            rsrc,
+            ..
+        } => {
             if lds {
                 return Err("a buffer load into LDS");
             }
@@ -721,7 +763,12 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
                 byte(&mut w, 1, 8)?;
             }
         }
-        Fields::Image { addr, rsrc, sampler, .. } => {
+        Fields::Image {
+            addr,
+            rsrc,
+            sampler,
+            ..
+        } => {
             check(&rsrc)?;
             if let Some(s) = sampler {
                 check(&s)?;
@@ -732,7 +779,14 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
                 byte(&mut w, 2 + (i - 1) / 4, 8 * ((i - 1) % 4) as u32)?;
             }
         }
-        Fields::Flat { dst, addr, data, saddr, lds, .. } => {
+        Fields::Flat {
+            dst,
+            addr,
+            data,
+            saddr,
+            lds,
+            ..
+        } => {
             if lds || inst.encoding == Encoding::Scratch {
                 return Err("scratch or an LDS load through FLAT");
             }
@@ -751,7 +805,11 @@ fn memory_copy(inst: &Instruction, name: &str, half: Half, x: &Spare) -> Result<
         }
         _ => return Err("an export or interpolation"),
     }
-    Ok(Side { words: w, reads, writes: Vec::new() })
+    Ok(Side {
+        words: w,
+        reads,
+        writes: Vec::new(),
+    })
 }
 
 /// The bitwise 64-bit scalar operations, which act on each dword alone.
@@ -869,7 +927,8 @@ impl Fold<'_> {
             self.out.sop2("s_or_b32", EXEC_LO, sgpr(e), sgpr(e + 1));
             if self.e_written {
                 self.out.sop2("s_and_b32", e, sgpr(e), sgpr(EXEC_LO));
-                self.out.sop2("s_and_b32", e + 1, sgpr(e + 1), sgpr(EXEC_LO));
+                self.out
+                    .sop2("s_and_b32", e + 1, sgpr(e + 1), sgpr(EXEC_LO));
                 self.e_written = false;
             }
             self.dirty = false;
@@ -932,7 +991,10 @@ impl Fold<'_> {
         let plain = match inst.encoding {
             Encoding::Sop1 | Encoding::Sop2 | Encoding::Sopc | Encoding::Sopk => {
                 !(name.contains("exec")
-                    || matches!(name, "s_getpc_b64" | "s_setpc_b64" | "s_call_b64" | "s_swappc_b64" | "s_rfe_b64")
+                    || matches!(
+                        name,
+                        "s_getpc_b64" | "s_setpc_b64" | "s_call_b64" | "s_swappc_b64" | "s_rfe_b64"
+                    )
                     || name.starts_with("s_setreg")
                     || name.starts_with("s_getreg")
                     || name.starts_with("s_movrel"))
@@ -940,7 +1002,10 @@ impl Fold<'_> {
             Encoding::Smem => name.starts_with("s_load") || name.starts_with("s_buffer_load"),
             _ => false,
         };
-        let Some((r, w)) = plain.then(|| crate::ir::machine_effects(inst, true, 0)).flatten() else {
+        let Some((r, w)) = plain
+            .then(|| crate::ir::machine_effects(inst, true, 0))
+            .flatten()
+        else {
             return false;
         };
         let code = |r: &Reg| match *r {
@@ -948,17 +1013,24 @@ impl Fold<'_> {
             Reg::Scc => Some(SCC),
             Reg::V(_) => None,
         };
-        let (r, w): (Vec<u8>, Vec<u8>) = (r.iter().filter_map(code).collect(), w.iter().filter_map(code).collect());
+        let (r, w): (Vec<u8>, Vec<u8>) = (
+            r.iter().filter_map(code).collect(),
+            w.iter().filter_map(code).collect(),
+        );
         // (nor SCC, which the rewrite of a scalar instruction may change and restore only
         // where the console reads it after that instruction)
         if r.iter().chain(&w).any(|&c| matches!(c, EXEC_LO | EXEC_HI))
-            || self.run.iter().any(|t| t.a.reads.contains(&SCC) || t.b.reads.contains(&SCC))
+            || self
+                .run
+                .iter()
+                .any(|t| t.a.reads.contains(&SCC) || t.b.reads.contains(&SCC))
         {
             return false;
         }
         self.run.iter().all(|t| {
             [&t.a, &t.b].iter().all(|s| {
-                !s.writes.iter().any(|c| r.contains(c) || w.contains(c)) && !s.reads.iter().any(|c| w.contains(c))
+                !s.writes.iter().any(|c| r.contains(c) || w.contains(c))
+                    && !s.reads.iter().any(|c| w.contains(c))
             })
         })
     }
@@ -1092,7 +1164,9 @@ impl Fold<'_> {
                 match v.src.get(1) {
                     Some(&Operand::Const(c @ 128..=192)) => {
                         let k = i32::from(c - 128) & 63;
-                        let k = if k < 32 { k } else {
+                        let k = if k < 32 {
+                            k
+                        } else {
                             self.out.based(0, nb);
                             k - 32
                         };
@@ -1102,9 +1176,11 @@ impl Fold<'_> {
                         let l = scalar(code, &x);
                         self.save(live);
                         self.out.sop2("s_and_b32", t2, sgpr(l), int(31));
-                        self.out.vop3("v_readlane_b32", t0, 0, &[vgpr(reg), sgpr(t2)]);
+                        self.out
+                            .vop3("v_readlane_b32", t0, 0, &[vgpr(reg), sgpr(t2)]);
                         self.out.based(0, nb);
-                        self.out.vop3("v_readlane_b32", t1, 0, &[vgpr(reg), sgpr(t2)]);
+                        self.out
+                            .vop3("v_readlane_b32", t1, 0, &[vgpr(reg), sgpr(t2)]);
                         self.out.sopc("s_bitcmp1_b32", sgpr(l), int(5));
                         self.out.sop2("s_cselect_b32", d, sgpr(t1), sgpr(t0));
                         self.restore(live);
@@ -1121,7 +1197,9 @@ impl Fold<'_> {
                 match v.src.get(1) {
                     Some(&Operand::Const(c @ 128..=192)) => {
                         let k = i32::from(c - 128) & 63;
-                        let k = if k < 32 { k } else {
+                        let k = if k < 32 {
+                            k
+                        } else {
                             self.out.based(nb, 0);
                             k - 32
                         };
@@ -1131,15 +1209,19 @@ impl Fold<'_> {
                         let l = scalar(code, &x);
                         self.save(live);
                         self.out.sop2("s_and_b32", t2, sgpr(l), int(31));
-                        self.out.vop3("v_readlane_b32", t0, 0, &[vgpr(reg), sgpr(t2)]);
+                        self.out
+                            .vop3("v_readlane_b32", t0, 0, &[vgpr(reg), sgpr(t2)]);
                         self.out.based(0, nb);
-                        self.out.vop3("v_readlane_b32", t1, 0, &[vgpr(reg), sgpr(t2)]);
+                        self.out
+                            .vop3("v_readlane_b32", t1, 0, &[vgpr(reg), sgpr(t2)]);
                         self.out.sopc("s_bitcmp1_b32", sgpr(l), int(5));
                         self.out.sop2("s_cselect_b32", t0, sgpr(t0), s);
                         self.out.sop2("s_cselect_b32", t1, s, sgpr(t1));
-                        self.out.vop3("v_writelane_b32", reg, 0, &[sgpr(t0), sgpr(t2)]);
+                        self.out
+                            .vop3("v_writelane_b32", reg, 0, &[sgpr(t0), sgpr(t2)]);
                         self.out.based(nb, 0);
-                        self.out.vop3("v_writelane_b32", reg, 0, &[sgpr(t1), sgpr(t2)]);
+                        self.out
+                            .vop3("v_writelane_b32", reg, 0, &[sgpr(t1), sgpr(t2)]);
                         self.restore(live);
                     }
                     _ => return Err("a lane write to a lane given otherwise"),
@@ -1152,7 +1234,13 @@ impl Fold<'_> {
     }
 
     /// A scalar instruction (the console's EXEC renamed to E).
-    fn scalar_inst(&mut self, i: usize, name: &str, live: bool, flow: gfx10::Flow) -> Result<(), Why> {
+    fn scalar_inst(
+        &mut self,
+        i: usize,
+        name: &str,
+        live: bool,
+        flow: gfx10::Flow,
+    ) -> Result<(), Why> {
         let list = self.list;
         let inst = &list[i];
         let x = self.x;
@@ -1171,7 +1259,11 @@ impl Fold<'_> {
                 }
                 "s_cbranch_execz" | "s_cbranch_execnz" | "s_cbranch_vccz" | "s_cbranch_vccnz" => {
                     let t = target(inst);
-                    let (lo, hi) = if name.contains("exec") { (e, e + 1) } else { (VCC_LO, VCC_HI) };
+                    let (lo, hi) = if name.contains("exec") {
+                        (e, e + 1)
+                    } else {
+                        (VCC_LO, VCC_HI)
+                    };
                     let zero = name.ends_with('z') && !name.ends_with("nz");
                     let (zb, nzb) = ("s_cbranch_execz", "s_cbranch_execnz");
                     if !live {
@@ -1195,8 +1287,9 @@ impl Fold<'_> {
                     }
                 }
                 n if n.starts_with("s_cbranch") => return Err("a debug branch"),
-                "s_endpgm" | "s_endpgm_saved" | "s_code_end" | "s_barrier" | "s_icache_inv" | "s_sendmsg"
-                | "s_sendmsghalt" | "s_wakeup" | "s_round_mode" | "s_denorm_mode" | "s_ttracedata" => {
+                "s_endpgm" | "s_endpgm_saved" | "s_code_end" | "s_barrier" | "s_icache_inv"
+                | "s_sendmsg" | "s_sendmsghalt" | "s_wakeup" | "s_round_mode" | "s_denorm_mode"
+                | "s_ttracedata" => {
                     let w = inst.words.clone();
                     self.out.raw(&w);
                 }
@@ -1206,10 +1299,13 @@ impl Fold<'_> {
         }
         if inst.encoding == Encoding::Smem {
             let f = inst.fields(true);
-            let bad = |op: &Option<Operand>| {
-                matches!(op, Some(Operand::Scalar { code, .. }) if matches!(*code, EXEC_LO | EXEC_HI))
-            };
-            if let Fields::Smem { data, base, soffset, .. } = &f
+            let bad = |op: &Option<Operand>| matches!(op, Some(Operand::Scalar { code, .. }) if matches!(*code, EXEC_LO | EXEC_HI));
+            if let Fields::Smem {
+                data,
+                base,
+                soffset,
+                ..
+            } = &f
                 && (bad(data) || bad(&Some(*base)) || bad(&Some(*soffset)))
             {
                 return Err("EXEC as a scalar memory operand");
@@ -1239,11 +1335,16 @@ impl Fold<'_> {
                 _ => Err("an indirect jump"),
             };
         }
-        if matches!(name, "s_call_b64" | "s_swappc_b64" | "s_rfe_b64") || name.starts_with("s_movrel") {
+        if matches!(name, "s_call_b64" | "s_swappc_b64" | "s_rfe_b64")
+            || name.starts_with("s_movrel")
+        {
             return Err("a call or a relative register move");
         }
         let op0 = src.first();
-        if let Some(stem) = name.strip_suffix("_saveexec_b64").or_else(|| name.strip_suffix("_wrexec_b64")) {
+        if let Some(stem) = name
+            .strip_suffix("_saveexec_b64")
+            .or_else(|| name.strip_suffix("_wrexec_b64"))
+        {
             let save_old = name.contains("saveexec");
             let s = halves(op0.ok_or("an operand")?, &x)?;
             let d = dst_code(&dst)?;
@@ -1291,14 +1392,18 @@ impl Fold<'_> {
         if SPLIT.contains(&name) {
             let op = name.replace("_b64", "_b32");
             let d = dst_code(&dst)?;
-            let scc = crate::ir::machine_effects(inst, true, 0).is_some_and(|(_, w)| w.contains(&Reg::Scc));
+            let scc = crate::ir::machine_effects(inst, true, 0)
+                .is_some_and(|(_, w)| w.contains(&Reg::Scc));
             let (dl, dh) = if d == NULL {
                 (t0, t1)
             } else {
                 let d = scalar(d, &x);
                 (d, d + 1)
             };
-            let srcs: Vec<(Src, Src)> = src.iter().map(|s| halves(s, &x)).collect::<Result<_, _>>()?;
+            let srcs: Vec<(Src, Src)> = src
+                .iter()
+                .map(|s| halves(s, &x))
+                .collect::<Result<_, _>>()?;
             for (k, dk) in [dl, dh].into_iter().enumerate() {
                 let pick = |p: &(Src, Src)| if k == 0 { p.0 } else { p.1 };
                 match (inst.encoding, srcs.as_slice()) {
@@ -1351,7 +1456,9 @@ impl Fold<'_> {
             let mask = (1 << bits) - 1;
             let c = w >> shift & mask;
             let c2 = match c {
-                251 | 252 | 254 if bits == 8 => return Err("vccz, execz or lds_direct as an operand"),
+                251 | 252 | 254 if bits == 8 => {
+                    return Err("vccz, execz or lds_direct as an operand");
+                }
                 0..=127 => u32::from(scalar(c as u8, &x)),
                 _ => c,
             };
@@ -1402,15 +1509,26 @@ fn spare_sgprs(list: &[Instruction]) -> Result<([u8; 2], [u8; 5]), Why> {
             Fields::Sop { dst, src, .. } => {
                 dst.iter().chain(src.iter()).for_each(&mut mark);
             }
-            Fields::Smem { data, base, soffset, .. } => {
+            Fields::Smem {
+                data,
+                base,
+                soffset,
+                ..
+            } => {
                 data.iter().chain([&base, &soffset]).for_each(&mut mark);
             }
             Fields::Valu(v) => {
-                v.dst.iter().chain(v.carry.iter()).chain(v.src.iter()).for_each(&mut mark);
+                v.dst
+                    .iter()
+                    .chain(v.carry.iter())
+                    .chain(v.src.iter())
+                    .for_each(&mut mark);
             }
             Fields::Buffer { rsrc, soffset, .. } => [rsrc, soffset].iter().for_each(&mut mark),
             Fields::Image { rsrc, sampler, .. } => {
-                std::iter::once(&rsrc).chain(sampler.iter()).for_each(&mut mark);
+                std::iter::once(&rsrc)
+                    .chain(sampler.iter())
+                    .for_each(&mut mark);
             }
             Fields::Flat { saddr, .. } => saddr.iter().for_each(&mut mark),
             _ => {}
@@ -1488,13 +1606,19 @@ pub fn fold(native: &NativeProgram) -> Result<(NativeProgram, Folded), (usize, W
     let host = group.div_ceil(64) * 32;
 
     // control flow: successors per instruction, block leaders
-    let index: HashMap<usize, usize> = list.iter().enumerate().map(|(i, x)| (x.offset, i)).collect();
+    let index: HashMap<usize, usize> = list
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (x.offset, i))
+        .collect();
     let mut succs = Vec::with_capacity(list.len());
     let mut flows = Vec::with_capacity(list.len());
     let mut leaders: HashSet<usize> = HashSet::new();
     for inst in &list {
-        let flow = gfx10::control(inst, code.len(), |at| list[..list.partition_point(|i| i.offset < at)].last())
-            .map_err(|_| (inst.offset, "control flow that does not decode"))?;
+        let flow = gfx10::control(inst, code.len(), |at| {
+            list[..list.partition_point(|i| i.offset < at)].last()
+        })
+        .map_err(|_| (inst.offset, "control flow that does not decode"))?;
         let next = || index.get(&(inst.offset + 4 * inst.words.len())).copied();
         let s: Vec<usize> = match flow {
             gfx10::Flow::Next => next().into_iter().collect(),
@@ -1522,160 +1646,188 @@ pub fn fold(native: &NativeProgram) -> Result<(NativeProgram, Folded), (usize, W
         t: [rest[2], rest[3], rest[4]],
         jp,
     };
-    let emit = |far: &HashSet<usize>| -> Result<(Vec<u32>, Vec<(usize, usize, usize)>, Vec<usize>, Vec<(usize, u16, u16)>), (usize, Why)> {
-    let mut f = Fold {
-        x,
-        out: Asm::default(),
-        run: Vec::new(),
-        list: &list,
-        getpc: Vec::new(),
-        dirty: group % 64 != 0,
-        e_written: false,
-        far,
-    };
+    let emit = |far: &HashSet<usize>| -> Result<
+        (
+            Vec<u32>,
+            Vec<(usize, usize, usize)>,
+            Vec<usize>,
+            Vec<(usize, u16, u16)>,
+        ),
+        (usize, Why),
+    > {
+        let mut f = Fold {
+            x,
+            out: Asm::default(),
+            run: Vec::new(),
+            list: &list,
+            getpc: Vec::new(),
+            dirty: group % 64 != 0,
+            e_written: false,
+            far,
+        };
 
-    // Prologue: the console thread ids of both halves, and EXEC. The two flat ids are
-    // VGPRs 2N and 2N + 1 (0 and 1 through a base of 2N).
-    {
-        let o = &mut f.out;
-        let (nb, tb) = (u16::from(x.n), 2 * u16::from(x.n));
-        let (va, vb) = (0u8, 1u8);
-        o.based(tb, 0);
-        o.vop1("v_mov_b32", vb, vgpr(0));
-        o.based(tb, tb);
-        o.vop3("v_lshrrev_b32", va, 0, &[int(5), vgpr(vb)]);
-        o.based(tb, tb);
-        o.vop3("v_and_b32", vb, 0, &[int(31), vgpr(vb)]);
-        o.based(tb, tb);
-        o.vop3("v_lshl_or_b32", va, 0, &[vgpr(va), int(6), vgpr(vb)]);
-        o.based(tb, tb);
-        o.vop3("v_or_b32", vb, 0, &[int(32), vgpr(va)]);
-        for (flat, base) in [(va, 0u16), (vb, nb)] {
-            if flat_x {
+        // Prologue: the console thread ids of both halves, and EXEC. The two flat ids are
+        // VGPRs 2N and 2N + 1 (0 and 1 through a base of 2N).
+        {
+            let o = &mut f.out;
+            let (nb, tb) = (u16::from(x.n), 2 * u16::from(x.n));
+            let (va, vb) = (0u8, 1u8);
+            o.based(tb, 0);
+            o.vop1("v_mov_b32", vb, vgpr(0));
+            o.based(tb, tb);
+            o.vop3("v_lshrrev_b32", va, 0, &[int(5), vgpr(vb)]);
+            o.based(tb, tb);
+            o.vop3("v_and_b32", vb, 0, &[int(31), vgpr(vb)]);
+            o.based(tb, tb);
+            o.vop3("v_lshl_or_b32", va, 0, &[vgpr(va), int(6), vgpr(vb)]);
+            o.based(tb, tb);
+            o.vop3("v_or_b32", vb, 0, &[int(32), vgpr(va)]);
+            for (flat, base) in [(va, 0u16), (vb, nb)] {
+                if flat_x {
+                    o.based(base, tb);
+                    o.vop1("v_mov_b32", 0, vgpr(flat));
+                    continue;
+                }
+                let (lx, ly) = (tx.trailing_zeros() as i32, ty.trailing_zeros() as i32);
+                if ids >= 2 {
+                    o.based(base, tb);
+                    if tz == 1 {
+                        o.vop3("v_lshrrev_b32", 1, 0, &[int(lx), vgpr(flat)]);
+                    } else {
+                        o.vop3("v_bfe_u32", 1, 0, &[vgpr(flat), int(lx), int(ly)]);
+                    }
+                }
+                if ids >= 3 {
+                    o.based(base, tb);
+                    o.vop3("v_lshrrev_b32", 2, 0, &[int(lx + ly), vgpr(flat)]);
+                }
                 o.based(base, tb);
-                o.vop1("v_mov_b32", 0, vgpr(flat));
+                o.vop3("v_bfe_u32", 0, 0, &[vgpr(flat), int(0), int(lx)]);
+            }
+            if group % 64 == 0 {
+                o.sop1("s_mov_b32", e, sgpr(EXEC_LO));
+                o.sop1("s_mov_b32", e + 1, sgpr(EXEC_LO));
+            } else {
+                o.based(0, tb);
+                o.vop3("v_cmp_gt_u32", e, 0, &[int(group as i32), vgpr(va)]);
+                o.based(0, tb);
+                o.vop3("v_cmp_gt_u32", e + 1, 0, &[int(group as i32), vgpr(vb)]);
+            }
+        }
+
+        let mut at: HashMap<usize, usize> = HashMap::new();
+        for (i, inst) in list.iter().enumerate() {
+            if leaders.contains(&inst.offset) {
+                f.flush();
+            }
+            at.insert(inst.offset, f.out.words.len());
+            let name = inst.name().ok_or((inst.offset, "an unknown opcode"))?;
+            let err = |w: Why| (inst.offset, w);
+            let dropped = matches!(
+                name,
+                "s_nop" | "s_inst_prefetch" | "s_clause" | "s_setprio" | "s_sleep" | "v_nop"
+            ) || name.starts_with("s_waitcnt");
+            if dropped {
                 continue;
             }
-            let (lx, ly) = (tx.trailing_zeros() as i32, ty.trailing_zeros() as i32);
-            if ids >= 2 {
-                o.based(base, tb);
-                if tz == 1 {
-                    o.vop3("v_lshrrev_b32", 1, 0, &[int(lx), vgpr(flat)]);
-                } else {
-                    o.vop3("v_bfe_u32", 1, 0, &[vgpr(flat), int(lx), int(ly)]);
-                }
-            }
-            if ids >= 3 {
-                o.based(base, tb);
-                o.vop3("v_lshrrev_b32", 2, 0, &[int(lx + ly), vgpr(flat)]);
-            }
-            o.based(base, tb);
-            o.vop3("v_bfe_u32", 0, 0, &[vgpr(flat), int(0), int(lx)]);
-        }
-        if group % 64 == 0 {
-            o.sop1("s_mov_b32", e, sgpr(EXEC_LO));
-            o.sop1("s_mov_b32", e + 1, sgpr(EXEC_LO));
-        } else {
-            o.based(0, tb);
-            o.vop3("v_cmp_gt_u32", e, 0, &[int(group as i32), vgpr(va)]);
-            o.based(0, tb);
-            o.vop3("v_cmp_gt_u32", e + 1, 0, &[int(group as i32), vgpr(vb)]);
-        }
-    }
-
-    let mut at: HashMap<usize, usize> = HashMap::new();
-    for (i, inst) in list.iter().enumerate() {
-        if leaders.contains(&inst.offset) {
-            f.flush();
-        }
-        at.insert(inst.offset, f.out.words.len());
-        let name = inst.name().ok_or((inst.offset, "an unknown opcode"))?;
-        let err = |w: Why| (inst.offset, w);
-        let dropped = matches!(name, "s_nop" | "s_inst_prefetch" | "s_clause" | "s_setprio" | "s_sleep" | "v_nop")
-            || name.starts_with("s_waitcnt");
-        if dropped {
-            continue;
-        }
-        match inst.encoding {
-            Encoding::Vop1 | Encoding::Vop2 | Encoding::Vopc | Encoding::Vop3 | Encoding::Vop3p => {
-                match name {
-                    "v_readlane_b32" | "v_writelane_b32" | "v_readfirstlane_b32" => {
-                        f.flush();
-                        f.lanes(inst, name, live[i]).map_err(err)?;
-                    }
-                    "v_mbcnt_lo_u32_b32" | "v_mbcnt_hi_u32_b32" => {
-                        let t = mbcnt(inst, name, &x).map_err(err)?;
-                        f.push(t);
-                    }
-                    "v_pipeflush" | "v_clrexcp" => {}
-                    _ => {
-                        if name.starts_with("v_interp") || name.starts_with("v_movrel") || name == "v_swaprel_b32" {
-                            return Err(err("an interpolation or a relative register move"));
+            match inst.encoding {
+                Encoding::Vop1
+                | Encoding::Vop2
+                | Encoding::Vopc
+                | Encoding::Vop3
+                | Encoding::Vop3p => {
+                    match name {
+                        "v_readlane_b32" | "v_writelane_b32" | "v_readfirstlane_b32" => {
+                            f.flush();
+                            f.lanes(inst, name, live[i]).map_err(err)?;
                         }
-                        let mut t = Twin::default();
-                        t.a = valu_copy(inst, name, Half::A, &x, &mut t).map_err(err)?;
-                        t.b = match valu_copy(inst, name, Half::B, &x, &mut t) {
-                            Err(NEEDS_SWAP) => {
-                                // a run of its own, VCC swapped around the upper half
-                                t.vcc = true;
-                                t.store = true;
-                                valu_copy(inst, name, Half::BSwap, &x, &mut t).map_err(err)?
+                        "v_mbcnt_lo_u32_b32" | "v_mbcnt_hi_u32_b32" => {
+                            let t = mbcnt(inst, name, &x).map_err(err)?;
+                            f.push(t);
+                        }
+                        "v_pipeflush" | "v_clrexcp" => {}
+                        _ => {
+                            if name.starts_with("v_interp")
+                                || name.starts_with("v_movrel")
+                                || name == "v_swaprel_b32"
+                            {
+                                return Err(err("an interpolation or a relative register move"));
                             }
-                            b => b.map_err(err)?,
-                        };
-                        f.push(t.ordered().map_err(err)?);
+                            let mut t = Twin::default();
+                            t.a = valu_copy(inst, name, Half::A, &x, &mut t).map_err(err)?;
+                            t.b = match valu_copy(inst, name, Half::B, &x, &mut t) {
+                                Err(NEEDS_SWAP) => {
+                                    // a run of its own, VCC swapped around the upper half
+                                    t.vcc = true;
+                                    t.store = true;
+                                    valu_copy(inst, name, Half::BSwap, &x, &mut t).map_err(err)?
+                                }
+                                b => b.map_err(err)?,
+                            };
+                            f.push(t.ordered().map_err(err)?);
+                        }
+                    }
+                }
+                Encoding::Ds
+                | Encoding::Mubuf
+                | Encoding::Mtbuf
+                | Encoding::Mimg
+                | Encoding::Flat
+                | Encoding::Global
+                | Encoding::Scratch => {
+                    let t = Twin {
+                        a: memory_copy(inst, name, Half::A, &x).map_err(err)?,
+                        b: memory_copy(inst, name, Half::B, &x).map_err(err)?,
+                        store: writes_memory(inst, name),
+                        ..Twin::default()
+                    };
+                    f.push(t);
+                }
+                Encoding::Vintrp | Encoding::Exp => return Err(err("an interpolation or export")),
+                _ => {
+                    // A scalar instruction independent of the run not yet written goes ahead
+                    // of it, which keeps runs long (fewer EXEC switches, less code).
+                    if !f.independent(inst, name) {
+                        f.flush();
+                    }
+                    f.settle(live_in[i]);
+                    f.scalar_inst(i, name, live[i], flows[i]).map_err(err)?;
+                    let writes_exec =
+                        crate::ir::machine_effects(inst, true, n).is_some_and(|(_, w)| {
+                            w.contains(&Reg::S(EXEC_LO)) || w.contains(&Reg::S(EXEC_HI))
+                        });
+                    if writes_exec {
+                        f.dirty = true;
+                        f.e_written = true;
                     }
                 }
             }
-            Encoding::Ds | Encoding::Mubuf | Encoding::Mtbuf | Encoding::Mimg | Encoding::Flat | Encoding::Global
-            | Encoding::Scratch => {
-                let t = Twin {
-                    a: memory_copy(inst, name, Half::A, &x).map_err(err)?,
-                    b: memory_copy(inst, name, Half::B, &x).map_err(err)?,
-                    store: writes_memory(inst, name),
-                    ..Twin::default()
-                };
-                f.push(t);
-            }
-            Encoding::Vintrp | Encoding::Exp => return Err(err("an interpolation or export")),
-            _ => {
-                // A scalar instruction independent of the run not yet written goes ahead
-                // of it, which keeps runs long (fewer EXEC switches, less code).
-                if !f.independent(inst, name) {
-                    f.flush();
-                }
-                f.settle(live_in[i]);
-                f.scalar_inst(i, name, live[i], flows[i]).map_err(err)?;
-                let writes_exec = crate::ir::machine_effects(inst, true, n)
-                    .is_some_and(|(_, w)| w.contains(&Reg::S(EXEC_LO)) || w.contains(&Reg::S(EXEC_HI)));
-                if writes_exec {
-                    f.dirty = true;
-                    f.e_written = true;
-                }
-            }
         }
-    }
-    f.flush();
+        f.flush();
 
-    // branches; the console instructions whose branches do not reach
-    let mut words = f.out.words;
-    let mut short = Vec::new();
-    for &(w, Target::Orig(t), origin) in &f.out.branches {
-        let to = *at.get(&t).ok_or((t, "a branch to code the rewrite did not reach"))?;
-        let delta = to as i64 - (w as i64 + 1);
-        match i16::try_from(delta) {
-            Ok(d) => words[w] = words[w] & 0xFFFF_0000 | u32::from(d as u16),
-            Err(_) => short.push(origin),
+        // branches; the console instructions whose branches do not reach
+        let mut words = f.out.words;
+        let mut short = Vec::new();
+        for &(w, Target::Orig(t), origin) in &f.out.branches {
+            let to = *at
+                .get(&t)
+                .ok_or((t, "a branch to code the rewrite did not reach"))?;
+            let delta = to as i64 - (w as i64 + 1);
+            match i16::try_from(delta) {
+                Ok(d) => words[w] = words[w] & 0xFFFF_0000 | u32::from(d as u16),
+                Err(_) => short.push(origin),
+            }
         }
-    }
-    for &(w, Target::Orig(t)) in &f.out.far {
-        let to = *at.get(&t).ok_or((t, "a branch to code the rewrite did not reach"))?;
-        // from the address `s_getpc_b64` gives, the next instruction's
-        let delta = 4 * to as i64 - (4 * w as i64 + 4);
-        words[w + 2] = delta as u32;
-        words[w + 3] = words[w + 3] & !0xFF00 | if delta < 0 { 193 } else { 128 } << 8;
-    }
-    Ok((words, f.getpc, short, f.out.bases))
+        for &(w, Target::Orig(t)) in &f.out.far {
+            let to = *at
+                .get(&t)
+                .ok_or((t, "a branch to code the rewrite did not reach"))?;
+            // from the address `s_getpc_b64` gives, the next instruction's
+            let delta = 4 * to as i64 - (4 * w as i64 + 4);
+            words[w + 2] = delta as u32;
+            words[w + 3] = words[w + 3] & !0xFF00 | if delta < 0 { 193 } else { 128 } << 8;
+        }
+        Ok((words, f.getpc, short, f.out.bases))
     };
     let mut far = HashSet::new();
     let (mut words, getpc, bases) = loop {
@@ -1697,7 +1849,10 @@ pub fn fold(native: &NativeProgram) -> Result<(NativeProgram, Folded), (usize, W
         for &(lit, offset, at) in &getpc {
             words[lit] = (base + offset).wrapping_sub(4 * at) as u32;
         }
-        words.extend(code.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes"))));
+        words.extend(
+            code.chunks_exact(4)
+                .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes"))),
+        );
     }
     // the VGPR bases of the upper halves' copies, last ([`vgpr_bases`])
     for &(w, d, s) in &bases {
@@ -1713,8 +1868,17 @@ pub fn fold(native: &NativeProgram) -> Result<(NativeProgram, Folded), (usize, W
         vgprs: 2 * n + TEMP_VGPRS,
         layout: native.layout.clone(),
         used: native.used.clone(),
-        io: StageIo::Cs(ComputeIo { rsrc2, threads: [host, 1, 1] }),
+        io: StageIo::Cs(ComputeIo {
+            rsrc2,
+            threads: [host, 1, 1],
+        }),
         code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
     };
-    Ok((folded, Folded { console_vgprs: n, host_threads: host }))
+    Ok((
+        folded,
+        Folded {
+            console_vgprs: n,
+            host_threads: host,
+        },
+    ))
 }

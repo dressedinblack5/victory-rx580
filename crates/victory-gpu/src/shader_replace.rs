@@ -138,11 +138,7 @@ fn find_folder() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let at = exe.parent()?;
-    let candidates = [
-        Some(at),
-        at.parent(),
-        at.parent().and_then(Path::parent),
-    ];
+    let candidates = [Some(at), at.parent(), at.parent().and_then(Path::parent)];
     candidates
         .into_iter()
         .flatten()
@@ -210,10 +206,7 @@ fn key(name: &str, suffix: &str) -> Option<(String, &'static str, ShaderKind)> {
     name.strip_suffix(suffix)
         .and_then(|stem| stem.split_once('.'))
         .filter(|(hash, _)| {
-            hash.len() == 16
-                && hash
-                    .bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         })
         .and_then(|(hash, stage)| {
             STAGES
@@ -224,7 +217,10 @@ fn key(name: &str, suffix: &str) -> Option<(String, &'static str, ShaderKind)> {
 }
 
 fn load(path: &Path) -> Result<((String, &'static str), File), String> {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let Some((hash, stage, kind)) = key(name, ".dxil") else {
         return Err(
             "not named <16 lower-case hex digits>.<vertex|pixel|compute|mesh>.dxil".to_owned(),
@@ -247,7 +243,10 @@ fn parse_container(
         .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")) as usize)
         .ok_or_else(|| "container header truncated".to_owned())?;
     if declared_size != bytes.len() {
-        return Err(format!("{} bytes, container header says {declared_size}", bytes.len()));
+        return Err(format!(
+            "{} bytes, container header says {declared_size}",
+            bytes.len()
+        ));
     }
     let part = c
         .part(FourCC::DXIL)
@@ -369,7 +368,13 @@ pub(crate) fn interface(host: &HostShader) -> String {
 /// and `2^21` raw twin offsets from the uncapped AMD layout; refuse them on a
 /// capped NVIDIA heap so the host falls back to the guarded translator output
 /// (guard by Taliban, extended to all 17 bundled compute replacements).
-fn bundled_nvidia_layout_compatible(hash: &str, stage: &str, nvidia: bool, limit: u32, raw: u32) -> bool {
+fn bundled_nvidia_layout_compatible(
+    hash: &str,
+    stage: &str,
+    nvidia: bool,
+    limit: u32,
+    raw: u32,
+) -> bool {
     let bundled = stage == "compute"
         && matches!(
             hash,
@@ -503,11 +508,27 @@ mod tests {
             "c7feccae4e01e454",
             "e71c92f2a86c8760",
         ] {
-            assert!(!bundled_nvidia_layout_compatible(hash, "compute", true, 999_999, 0));
-            assert!(bundled_nvidia_layout_compatible(hash, "compute", false, 999_999, 0));
-            assert!(bundled_nvidia_layout_compatible(hash, "compute", true, (1 << 21) - 1, 1 << 21));
+            assert!(!bundled_nvidia_layout_compatible(
+                hash, "compute", true, 999_999, 0
+            ));
+            assert!(bundled_nvidia_layout_compatible(
+                hash, "compute", false, 999_999, 0
+            ));
+            assert!(bundled_nvidia_layout_compatible(
+                hash,
+                "compute",
+                true,
+                (1 << 21) - 1,
+                1 << 21
+            ));
         }
-        assert!(bundled_nvidia_layout_compatible("0000000000000000", "pixel", true, 999_999, 0));
+        assert!(bundled_nvidia_layout_compatible(
+            "0000000000000000",
+            "pixel",
+            true,
+            999_999,
+            0
+        ));
     }
 
     fn sample_host() -> HostShader {
@@ -560,29 +581,79 @@ mod tests {
     fn binding_subset_validation_accepts_declared_and_rejects_extra() {
         let host = sample_host();
         let ok = vec![
-            Binding { kind: 2, space: USER_DATA_SPACE, lower: 0, upper: 0 },
-            Binding { kind: 2, space: ROOT_CBV_SPACE, lower: 2, upper: 2 },
-            Binding { kind: 4, space: ROOT_CBV_SPACE, lower: 3, upper: 3 },
-            Binding { kind: 4, space: ROOT_CBV_SPACE, lower: u32::from(SLOT_STRIDES), upper: u32::from(SLOT_STRIDES) },
-            Binding { kind: 7, space: ROOT_CBV_SPACE, lower: 4, upper: 4 },
-            Binding { kind: 1, space: SAMPLER_SPACE, lower: 0, upper: 0 },
+            Binding {
+                kind: 2,
+                space: USER_DATA_SPACE,
+                lower: 0,
+                upper: 0,
+            },
+            Binding {
+                kind: 2,
+                space: ROOT_CBV_SPACE,
+                lower: 2,
+                upper: 2,
+            },
+            Binding {
+                kind: 4,
+                space: ROOT_CBV_SPACE,
+                lower: 3,
+                upper: 3,
+            },
+            Binding {
+                kind: 4,
+                space: ROOT_CBV_SPACE,
+                lower: u32::from(SLOT_STRIDES),
+                upper: u32::from(SLOT_STRIDES),
+            },
+            Binding {
+                kind: 7,
+                space: ROOT_CBV_SPACE,
+                lower: 4,
+                upper: 4,
+            },
+            Binding {
+                kind: 1,
+                space: SAMPLER_SPACE,
+                lower: 0,
+                upper: 0,
+            },
         ];
         assert!(validate_bindings(&host, &ok).is_ok());
 
         // Undeclared root CBV
-        let bad_cbv = vec![Binding { kind: 2, space: ROOT_CBV_SPACE, lower: 9, upper: 9 }];
+        let bad_cbv = vec![Binding {
+            kind: 2,
+            space: ROOT_CBV_SPACE,
+            lower: 9,
+            upper: 9,
+        }];
         assert!(validate_bindings(&host, &bad_cbv).is_err());
 
         // Typed SRV (kind 3) is never declared as a root view
-        let bad_typed = vec![Binding { kind: 3, space: ROOT_CBV_SPACE, lower: 3, upper: 3 }];
+        let bad_typed = vec![Binding {
+            kind: 3,
+            space: ROOT_CBV_SPACE,
+            lower: 3,
+            upper: 3,
+        }];
         assert!(validate_bindings(&host, &bad_typed).is_err());
 
         // Sampler out of bounds
-        let bad_sampler = vec![Binding { kind: 1, space: SAMPLER_SPACE, lower: 1, upper: 1 }];
+        let bad_sampler = vec![Binding {
+            kind: 1,
+            space: SAMPLER_SPACE,
+            lower: 1,
+            upper: 1,
+        }];
         assert!(validate_bindings(&host, &bad_sampler).is_err());
 
         // Unbounded range
-        let bad_range = vec![Binding { kind: 4, space: ROOT_CBV_SPACE, lower: 3, upper: u32::MAX }];
+        let bad_range = vec![Binding {
+            kind: 4,
+            space: ROOT_CBV_SPACE,
+            lower: 3,
+            upper: u32::MAX,
+        }];
         assert!(validate_bindings(&host, &bad_range).is_err());
     }
 
@@ -633,7 +704,17 @@ void main(uint3 tid : SV_DispatchThreadID) {
         )
         .unwrap();
         let status = std::process::Command::new(&dxc)
-            .args(["-T", "cs_6_6", "-E", "main", "-HV", "2021", "-O3", "-Vd", "-Qstrip_reflect"])
+            .args([
+                "-T",
+                "cs_6_6",
+                "-E",
+                "main",
+                "-HV",
+                "2021",
+                "-O3",
+                "-Vd",
+                "-Qstrip_reflect",
+            ])
             .arg("-Fo")
             .arg(&out)
             .arg(&src)
