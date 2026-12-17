@@ -191,6 +191,16 @@ fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32,
     if !parent.is_null() || known == 0 || fitted == (width, height) {
         return (x, y, width, height);
     }
+    if limit.is_none() && output_keeps_size(width, height) {
+        // Settings were patched to this size at load; shrinking the window
+        // under them traps the title's first swap-chain creation (Wine).
+        tracing::info!(
+            width,
+            height,
+            "title window kept at the requested VICTORY_OUTPUT size (larger than the screen)"
+        );
+        return (x, y, width, height);
+    }
     tracing::info!(width, height, to = ?fitted, ?limit, "title window fitted to the screen");
     let (w, h) = fitted;
     let left = area.left + (area.right - area.left - w) / 2;
@@ -217,6 +227,19 @@ fn window_limit() -> Option<(i32, i32)> {
         }
         parsed
     })
+}
+
+/// True when `VICTORY_OUTPUT` asks for exactly this size (see [`fit`]).
+fn output_keeps_size(width: i32, height: i32) -> bool {
+    requested_output(
+        std::env::var("VICTORY_OUTPUT").ok().as_deref(),
+        width,
+        height,
+    )
+}
+
+fn requested_output(spec: Option<&str>, width: i32, height: i32) -> bool {
+    spec.and_then(parse_window_limit) == Some((width, height))
 }
 
 fn fit_with_limit(
@@ -777,6 +800,14 @@ mod tests {
             fit_into(&area, wm::CW_USEDEFAULT, 0),
             (wm::CW_USEDEFAULT, 0)
         );
+    }
+
+    #[test]
+    fn requested_output_matches_only_the_asked_size() {
+        assert!(requested_output(Some("3840x2160"), 3840, 2160));
+        assert!(!requested_output(Some("3840x2160"), 1920, 1080));
+        assert!(!requested_output(Some("native"), 3840, 2160));
+        assert!(!requested_output(None, 3840, 2160));
     }
 
     #[test]

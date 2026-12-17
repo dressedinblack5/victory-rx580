@@ -62,7 +62,7 @@ pub(crate) const MODES: [(u32, u32); 5] = [
 /// `VICTORY_OUTPUT=<w>x<h>`: one of [`MODES`]. `None` if unset or not one
 /// (said why).
 pub(crate) fn asked_output() -> Option<(u32, u32)> {
-    let spec = std::env::var("VICTORY_OUTPUT").unwrap_or_else(|_| "2560x1440".into());
+    let spec = std::env::var("VICTORY_OUTPUT").unwrap_or_else(|_| "1920x1080".into());
     if spec.trim() == "native" {
         return None;
     }
@@ -168,8 +168,8 @@ pub(crate) const OUTPUT: Site = Site {
 /// +0x247ad10, after the back buffers are made in their pool (64 MB on
 /// Series X, 82 MB on Series S, from +0x247ad45): `int3` unless less than
 /// 2 MB of the pool is left over. Sized for 3840x2160; at 1920x1080 49 MB
-/// are left (run res-1 stopped here). With another output size the check
-/// becomes a jump over the `int3`; the pool stays as large.
+/// are left (run res-1 stopped here). The check is jumped over for every
+/// output size (see [`pool_patches`]); the pool stays as large.
 pub(crate) const POOL_CHECK: Site = Site {
     at: 0x247af25,
     what: "back buffer pool's left-over check",
@@ -202,13 +202,14 @@ type Patch = (&'static Site, Vec<u8>, String);
 
 fn pool_patches(output: (u32, u32), plane: Option<(u32, u32)>, split: bool) -> Vec<Patch> {
     let mut patches = Vec::new();
-    if output != (3840, 2160) || plane.is_some() {
-        patches.push((
-            &POOL_CHECK,
-            pool_check_code(),
-            format!("{}x{} output", output.0, output.1),
-        ));
-    }
+    // Always jump the pool left-over check: it traps when more than 2 MB is
+    // left, which the fitted window's smaller back buffers exceed even at
+    // 3840x2160 output (seen under Wine on a 1080p screen).
+    patches.push((
+        &POOL_CHECK,
+        pool_check_code(),
+        format!("{}x{} output", output.0, output.1),
+    ));
     // Series S uses 82 MiB for its built-in split display. An explicit plane
     // has its own dimensions and uses the calculated size for both surfaces.
     let size = plane
@@ -542,6 +543,7 @@ pub unsafe fn apply_asked(base: usize, size: usize) {
     let mut asked = Vec::new();
     let plane = asked_ui_plane();
     if let Some((w, h)) = asked_output() {
+        let (w, h) = fit_to_screen((w, h));
         let split = split_output(w, h, plane).filter(|_| unsafe {
             [&OUTPUT, &POOL_CHECK, &POOL_SIZE]
                 .iter()
@@ -571,6 +573,54 @@ pub unsafe fn apply_asked(base: usize, size: usize) {
     }
     // SAFETY: the caller's promise.
     unsafe { write_all(base, size, asked) };
+}
+
+/// The requested output clamped to the screen's work area: an output
+/// larger than the screen traps the title at its first swap chain under
+/// Wine (the granted window is smaller than the patched settings size).
+#[cfg(windows)]
+fn fit_to_screen(output: (u32, u32)) -> (u32, u32) {
+    let fitted = fit_output(output, screen_work_area());
+    if fitted != output {
+        tracing::warn!(
+            ?output,
+            ?fitted,
+            "resolution: output larger than the screen, patched to fit"
+        );
+    }
+    fitted
+}
+
+#[cfg(windows)]
+fn screen_work_area() -> Option<(u32, u32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+    let mut area = RECT::default();
+    // SAFETY: `area` receives the primary monitor's work area.
+    let known =
+        unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
+    if known == 0 {
+        return None;
+    }
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    (w > 0 && h > 0).then_some((w as u32, h as u32))
+}
+
+/// `output` clamped to the largest of [`MODES`] fitting `area`, unchanged
+/// when it fits or the area is unknown.
+fn fit_output(output: (u32, u32), area: Option<(u32, u32)>) -> (u32, u32) {
+    let Some((aw, ah)) = area else {
+        return output;
+    };
+    if output.0 <= aw && output.1 <= ah {
+        return output;
+    }
+    MODES
+        .iter()
+        .rev()
+        .copied()
+        .find(|&(w, h)| w <= aw && h <= ah)
+        .unwrap_or(MODES[0])
 }
 
 /// The interface plane alone, for a title whose output is set elsewhere
@@ -688,11 +738,21 @@ mod tests {
                 pool.map(|(_, code, _)| code.clone()),
                 mib.map(|size| pool_size_code(size << 20))
             );
-            assert_eq!(
+            assert!(
                 patches.iter().any(|(site, ..)| site.at == POOL_CHECK.at),
-                scene != ui || plane.is_some()
+                "pool check always jumped"
             );
         }
+    }
+
+    #[test]
+    fn output_clamps_to_the_screen() {
+        assert_eq!(fit_output((3840, 2160), Some((1920, 1080))), (1920, 1080));
+        assert_eq!(fit_output((2560, 1440), Some((1920, 1080))), (1920, 1080));
+        assert_eq!(fit_output((3840, 2160), Some((3840, 2160))), (3840, 2160));
+        assert_eq!(fit_output((1280, 720), Some((1920, 1080))), (1280, 720));
+        assert_eq!(fit_output((3840, 2160), None), (3840, 2160));
+        assert_eq!(fit_output((1920, 1080), Some((1280, 800))), (1280, 720));
     }
 
     #[test]

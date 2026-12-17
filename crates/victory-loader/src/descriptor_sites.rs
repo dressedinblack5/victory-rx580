@@ -116,6 +116,90 @@ pub enum Hooked {
     Failed(&'static str),
 }
 
+/// The placed-view table copy at `+0x4e31cf0` (`+0x4e31bb0`): the last store
+/// of the 32-byte record at `r8+0x10`, after the store at `r8`.
+pub const PLACED_COPY_WINDOW: usize = 0x4e31cf0;
+const PLACED_COPY_BYTES: &[u8] = &[
+    0xc5, 0xf8, 0x10, 0x03, 0xc4, 0xc1, 0x78, 0x11, 0x00,
+    0xc5, 0xf8, 0x10, 0x43, 0x10, 0xc4, 0xc1, 0x78, 0x11, 0x40, 0x10,
+];
+const PLACED_COPY_STORE: usize = 14;
+const PLACED_COPY_LEN: usize = 6;
+
+fn placed_copy_stub(store: &[u8], at: usize, to: usize, marks: usize) -> Option<Vec<u8>> {
+    if store != &PLACED_COPY_BYTES[PLACED_COPY_STORE..] {
+        return None;
+    }
+    let mut out = store.to_vec();
+    out.extend([0x50, 0x51, 0x52]); // push rax ; push rcx ; push rdx
+    out.extend([0x4c, 0x89, 0xc0]); // mov rax, r8
+    out.extend([0x48, 0xba]); // mov rdx, marks
+    out.extend((marks as u64).to_le_bytes());
+    out.extend([0x48, 0x2b, 0x02]); // sub rax, [rdx]
+    out.extend([0x48, 0x3b, 0x42, 0x08]); // cmp rax, [rdx+8]
+    out.extend([0x73, 0x18]); // jae past the marks
+    out.extend([0x48, 0xc1, 0xe8, 0x05]); // shr rax, 5: the slot
+    out.extend([0x48, 0x8b, 0x4a, 0x10]); // mov rcx, [rdx+16]
+    out.extend([0xc6, 0x04, 0x01, 0x01]); // mov byte [rcx+rax], 1
+    out.extend([0x48, 0xc1, 0xe8, 0x07]); // shr rax, 7: the chunk
+    out.extend([0x48, 0x8b, 0x4a, 0x18]); // mov rcx, [rdx+24]
+    out.extend([0xc6, 0x04, 0x01, 0x01]); // mov byte [rcx+rax], 1
+    out.extend([0x5a, 0x59, 0x58]); // pop rdx ; pop rcx ; pop rax
+    let back = crate::console_insn::jump(to + out.len(), at + store.len())?;
+    out.extend(back);
+    Some(out)
+}
+
+/// Marks the destination record of the title's placed-view table copy at
+/// `+0x4e31cf0` (called by the material/table update path, not a recompiled
+/// filler).
+///
+/// # Safety
+/// Same as [`apply`]; the site's bytes are verified first.
+pub unsafe fn apply_placed_copy(base: usize, size: usize, marks: usize) -> Hooked {
+    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    if PLACED_COPY_WINDOW.checked_add(PLACED_COPY_BYTES.len()).is_none_or(|end| end > size) {
+        return Hooked::Failed("outside the image");
+    }
+    let window = base + PLACED_COPY_WINDOW;
+    // SAFETY: inside the mapped image (checked above).
+    let there = unsafe { std::slice::from_raw_parts(window as *const u8, PLACED_COPY_BYTES.len()) };
+    if there != PLACED_COPY_BYTES {
+        tracing::warn!(site = format_args!("{:#x}", PLACED_COPY_WINDOW + PLACED_COPY_STORE), "renderer port 2: placed-view copy site bytes differ");
+        return Hooked::Differs;
+    }
+    let at = window + PLACED_COPY_STORE;
+    let Some(to) = crate::console_insn::near(at) else {
+        return Hooked::Failed("no room for code near the title's");
+    };
+    let store = &PLACED_COPY_BYTES[PLACED_COPY_STORE..];
+    let (Some(body), Some(jump)) =
+        (placed_copy_stub(store, at, to, marks), crate::console_insn::jump(at, to))
+    else {
+        return Hooked::Failed("not a store of the expected form, or out of reach");
+    };
+    if body.len() > crate::console_insn::STUBS_LEN {
+        return Hooked::Failed("no room for code near the title's");
+    }
+    let mut old = 0;
+    // SAFETY: our own code memory, which nothing runs yet; then the site,
+    // whose page is made writable for it and put back.
+    unsafe {
+        std::ptr::copy_nonoverlapping(body.as_ptr(), to as *mut u8, body.len());
+        if VirtualProtect(at as *const _, PLACED_COPY_LEN, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            return Hooked::Failed("Windows would not make it writable");
+        }
+        std::ptr::write_bytes(at as *mut u8, 0x90, PLACED_COPY_LEN);
+        std::ptr::copy_nonoverlapping(jump.as_ptr(), at as *mut u8, jump.len());
+        VirtualProtect(at as *const _, PLACED_COPY_LEN, old, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), at as *const _, PLACED_COPY_LEN);
+    }
+    tracing::info!(site = format_args!("{:#x}", PLACED_COPY_WINDOW + PLACED_COPY_STORE), "renderer port 2: the title's placed-view record copy at title+site patched to tell the layer its slot");
+    Hooked::Done
+}
+
 /// Hooks `sites` in the image of `size` bytes at `base`; the stubs read the
 /// cells at `marks` ([`MARKS_LEN`] bytes). What became of each, said in the
 /// log too.
