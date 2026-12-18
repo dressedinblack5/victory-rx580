@@ -2052,9 +2052,9 @@ fn emulated_wave64_mesh_ballot_readlane_lowers_to_wave32() {
     let mut shader = translate_mesh_on(&bytes, &native, 32, true)
         .expect("wave64 emulated MS with ballot+readlane lowers on wave32");
     let (emu_after, lowered_after, stuck_after, _, full_after) = super::wave32_mesh_stats();
-    assert!(emu_after >= emu_before + 1);
-    assert!(lowered_after >= lowered_before + 1);
-    assert!(full_after >= full_before + 1);
+    assert!(emu_after > emu_before);
+    assert!(lowered_after > lowered_before);
+    assert!(full_after > full_before);
     assert_eq!(stuck_after, stuck_before);
 
     assert_eq!(psv0_wave_and_threads(&shader.dxil), (32, 32, 64));
@@ -2291,9 +2291,9 @@ fn emulated_wave64_mesh_lane_id_uses_wave_independent_fast_path_and_culls_oob_pr
     let mut shader = translate_mesh_on(&bytes, &native, 32, true)
         .expect("standard wave64 emulated MS translates on wave32 fast path");
     let (emu_after, lowered_after, stuck_after, fast_after, _) = super::wave32_mesh_stats();
-    assert!(emu_after >= emu_before + 1);
-    assert!(lowered_after >= lowered_before + 1);
-    assert!(fast_after >= fast_before + 1);
+    assert!(emu_after > emu_before);
+    assert!(lowered_after > lowered_before);
+    assert!(fast_after > fast_before);
     assert_eq!(stuck_after, stuck_before);
     // Wave-independent fast path declares no WaveSize (PSV0 wave_min == 0, wave_max == u32::MAX).
     assert_eq!(psv0_wave_and_threads(&shader.dxil), (0, u32::MAX, 64));

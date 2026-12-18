@@ -1177,11 +1177,11 @@ fn folded(c: &Container, native: &NativeProgram, why: bool) -> Result<HostShader
                     cached_info.host_threads
                 );
             }
-            (cached_f.clone(), cached_info.clone())
+            (cached_f.clone(), *cached_info)
         } else {
             let (f, info) = crate::fold::fold(native)
                 .map_err(|(offset, what)| ShaderError::Unsupported { offset, what })?;
-            cache.put(key, (f.clone(), info.clone()));
+            cache.put(key, (f.clone(), info));
             if why {
                 wave_why!(
                     "WAVE64-FOLD {} console VGPRs, {} host threads per group, {} bytes of code",
