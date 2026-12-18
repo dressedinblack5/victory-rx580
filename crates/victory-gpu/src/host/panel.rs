@@ -95,7 +95,7 @@ const WOLF: [u8; 4] = [222, 118, 8, 255];
 /// The Old Wolf icon, `LOGO` x `LOGO` RGBA with straight alpha (made from
 /// the launcher's `Assets/OldWolf.ico`).
 const LOGO: u32 = 14;
-const LOGO_RGBA: &[u8] = include_bytes!("panel_logo.rgba");
+const LOGO_RGBA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/panel_logo.rgba"));
 
 fn asked() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

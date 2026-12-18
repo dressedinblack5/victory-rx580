@@ -3,3 +3,10 @@ run/
 build.log
 rx580/modmenu/bin/
 rx580/modmenu/obj/
+
+# Moved outside the repo by the asset policy (see VICTORY_ASSETS_DIR).
+vkd3d-proton.cache
+crates/victory-gpu/src/host/panel_logo.rgba
+shaders/replace/
+.codegraph/
+.omo/

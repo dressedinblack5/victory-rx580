@@ -16,6 +16,10 @@ const MAX_ENCODED_RUN: usize = 512;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh",
+    // Authored source and config we keep in the tree: the mod menu (.NET),
+    // the benchmark tool, the launcher reference script, and `bindings.ini`
+    // (embedded by `mnk.rs`). None of it is game data.
+    "py", "cs", "csproj", "ini", "ref",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",

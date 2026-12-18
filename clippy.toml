@@ -1,0 +1,4 @@
+# Workspace MSRV (Cargo.toml `rust-version`). Clippy needs it here to stop
+# suggesting APIs newer than the project supports, e.g. `is_multiple_of`
+# (stable 1.95), which would otherwise replace `% n == 0` everywhere.
+msrv = "1.88"
