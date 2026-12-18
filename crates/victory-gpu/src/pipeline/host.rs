@@ -678,6 +678,11 @@ fn host_static_sampler_filter(filter: u32, upgrade_point_mip_bilinear: bool) -> 
     }
 }
 
+// Boxed: root parameters point into these ranges while the Vec still grows.
+#[allow(
+    clippy::vec_box,
+    reason = "root parameters point into ranges while the Vec grows"
+)]
 fn add_stage_bindings(
     shader: &Arc<Shader>,
     visibility: D3D12_SHADER_VISIBILITY,
@@ -1136,7 +1141,7 @@ impl HostPipeline {
                 static EMU_MS_OK: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(0);
                 let ok = EMU_MS_OK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                if matches!(ok, 1 | 5 | 10 | 25 | 50 | 100) || ok % 100 == 0 {
+                if matches!(ok, 1 | 5 | 10 | 25 | 50 | 100) || ok.is_multiple_of(100) {
                     let (emulated_ms, lowered, still_wave64, fast, full) =
                         victory_shader::emit::wave32_mesh_stats();
                     tracing::info!(
@@ -1297,7 +1302,7 @@ impl HostPipeline {
                 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
                 static CS_OK: AtomicU64 = AtomicU64::new(0);
                 let cs_ok = CS_OK.fetch_add(1, Relaxed) + 1;
-                if matches!(cs_ok, 1 | 5 | 10 | 25 | 50 | 100) || cs_ok % 100 == 0 {
+                if matches!(cs_ok, 1 | 5 | 10 | 25 | 50 | 100) || cs_ok.is_multiple_of(100) {
                     let (lowered_wave32, still_wave64) =
                         victory_shader::emit::wave32_compute_stats();
                     let f = victory_shader::emit::wave32_compute_form_stats();
@@ -1778,6 +1783,7 @@ fn graphics_depth_bounds_pipeline(
 /// "already exists"). The translation makes triangle mesh shaders only
 /// (`mesh_prologue` refuses others), and the debug layer wants the two to
 /// agree (1323).
+#[allow(clippy::too_many_arguments, reason = "pipeline inputs passed as-is")]
 fn mesh_pipeline(
     device: &ID3D12Device,
     root: &ID3D12RootSignature,
@@ -2726,8 +2732,10 @@ mod tests {
 
     #[test]
     fn sanitizes_blend_enable_on_non_blendable_rtv() {
-        let mut blend = D3D12_BLEND_DESC::default();
-        blend.IndependentBlendEnable = true.into();
+        let mut blend = D3D12_BLEND_DESC {
+            IndependentBlendEnable: true.into(),
+            ..Default::default()
+        };
         blend.RenderTarget[0].BlendEnable = true.into();
         blend.RenderTarget[1].BlendEnable = true.into();
         blend.RenderTarget[2].BlendEnable = true.into();

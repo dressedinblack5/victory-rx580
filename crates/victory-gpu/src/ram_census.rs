@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(mid[0] - before[0], 10 * PAGE_BYTES);
         assert_eq!(mid[1] - before[1], 4 * PAGE_BYTES);
         assert_eq!(mid[2] - before[2], 3 * PAGE_BYTES);
-        assert_eq!(mid[3] - before[3], 1 * PAGE_BYTES);
+        assert_eq!(mid[3] - before[3], PAGE_BYTES);
 
         note_xmem_section_closed(10, 4);
         let after = xmem_snapshot();

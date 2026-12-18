@@ -155,8 +155,8 @@ pub(crate) fn log(used: u64) {
             .map(|((n, c), s)| (n.clone(), *c, *s))
             .partition(|(_, c, _)| *c)
     });
-    card.sort_by(|a, b| b.2.bytes.cmp(&a.2.bytes));
-    pc.sort_by(|a, b| b.2.bytes.cmp(&a.2.bytes));
+    card.sort_by_key(|e| std::cmp::Reverse(e.2.bytes));
+    pc.sort_by_key(|e| std::cmp::Reverse(e.2.bytes));
     let total = |v: &[(String, bool, Sum)]| v.iter().map(|(_, _, s)| s.bytes).sum::<u64>();
     let list = |v: &[(String, bool, Sum)], most: usize| {
         v.iter()

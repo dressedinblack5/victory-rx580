@@ -220,6 +220,7 @@ enum Blob {
 impl Blob {
     /// The library file in `dir`: a library a save left beside it
     /// ([`NEXT_FILE`]) takes its place first.
+    #[cfg(test)]
     fn of(dir: &std::path::Path) -> Blob {
         Self::of_names(dir, LIBRARY_FILE, NEXT_FILE)
     }
@@ -497,7 +498,7 @@ fn one_call() -> Option<MutexGuard<'static, ()>> {
 const LIBRARY_FILE: &str = "host-pipelines.bin";
 /// A saved library that could not replace [`LIBRARY_FILE`] while this run
 /// had it mapped (a system that refuses to replace a mapped file): the next
-/// start renames it over the library first ([`Blob::of`]).
+/// start renames it over the library first (`Blob::of`).
 const NEXT_FILE: &str = "host-pipelines.next";
 /// Two-tier delta library beside [`LIBRARY_FILE`] so gameplay saves only write
 /// newly compiled PSOs instead of re-serialising the whole base file.
@@ -773,10 +774,10 @@ pub(crate) fn pipeline(
     }
     // SAFETY: a live pipeline; a name already stored (a description that
     // differs) is refused, which leaves the library as it was.
-    if let Some(delta) = &*library.delta.lock().unwrap_or_else(|e| e.into_inner()) {
-        if unsafe { delta.StorePipeline(PCWSTR(wide.as_ptr()), &pso) }.is_ok() {
-            library.added.fetch_add(1, Ordering::Relaxed);
-        }
+    if let Some(delta) = &*library.delta.lock().unwrap_or_else(|e| e.into_inner())
+        && unsafe { delta.StorePipeline(PCWSTR(wide.as_ptr()), &pso) }.is_ok()
+    {
+        library.added.fetch_add(1, Ordering::Relaxed);
     }
     Ok(pso)
 }
@@ -946,6 +947,7 @@ fn serialise(
 /// is open ([`holds`]; with none, only the pages in memory at that moment
 /// stay: the rest read as zeros). Where a system refuses, the new library
 /// is left beside it as [`NEXT_FILE`] for the next start.
+#[cfg(test)]
 fn replace_library(dir: &std::path::Path, tmp: &std::path::Path) -> std::io::Result<()> {
     replace_library_named(dir, tmp, LIBRARY_FILE, NEXT_FILE)
 }

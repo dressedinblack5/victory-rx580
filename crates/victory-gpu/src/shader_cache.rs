@@ -157,6 +157,7 @@ impl ShaderPack {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&path)?;
         let reader = File::open(&path)?;
         let file_len = reader.metadata()?.len();

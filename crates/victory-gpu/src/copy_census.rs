@@ -82,6 +82,7 @@ pub(crate) fn note_bind(start: u64, len: u64, card: bool, in_place: bool) {
 }
 
 /// Classifies a region for Win10/RX580 PCIe in-place suitability (`OpenExistingHeapFromAddress1`).
+#[allow(clippy::too_many_arguments, reason = "region fields passed as-is")]
 fn classify(
     len: u64,
     in_place: bool,

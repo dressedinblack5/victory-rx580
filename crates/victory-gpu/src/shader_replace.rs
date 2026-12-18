@@ -59,8 +59,8 @@ impl fmt::Display for Binding {
         let letter = match self.kind {
             1 => "s",
             2 => "b",
-            3 | 4 | 5 => "t",
-            6 | 7 | 8 => "u",
+            3..=5 => "t",
+            6..=8 => "u",
             _ => "?",
         };
         let detail = match self.kind {

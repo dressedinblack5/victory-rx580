@@ -361,7 +361,7 @@ fn poll_skip_file(frame: u64) {
     else {
         return;
     };
-    if frame % 30 != 0 {
+    if !frame.is_multiple_of(30) {
         return;
     }
     let pct = std::fs::read_to_string(path)
@@ -371,7 +371,7 @@ fn poll_skip_file(frame: u64) {
         .min(100);
     let old = SKIP_PCT.swap(pct, Ordering::Relaxed);
     let skipped = SKIPPED.swap(0, Ordering::Relaxed);
-    if old != pct || frame % 300 == 0 {
+    if old != pct || frame.is_multiple_of(300) {
         tracing::info!(
             frame,
             pct,
@@ -729,7 +729,7 @@ fn pixel_report(text: &mut String, rows: &[(GroupKey, GroupStats)]) {
         },
         hist[0][0]
     );
-    per_group.sort_by(|a, b| b.2.cmp(&a.2));
+    per_group.sort_by_key(|e| std::cmp::Reverse(e.2));
     let _ = writeln!(text);
     let _ = writeln!(text, "# groups with the most draws under 64 px");
     let _ = writeln!(

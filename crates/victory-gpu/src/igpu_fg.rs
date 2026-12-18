@@ -110,10 +110,7 @@ pub(crate) fn use_hierarchical_flow() -> bool {
 }
 
 pub(crate) fn parse_flow_mode(raw: Option<&str>) -> bool {
-    match raw.map(str::trim) {
-        Some("0") => false,
-        _ => true,
-    }
+    !matches!(raw.map(str::trim), Some("0"))
 }
 
 /// Estimated UHD 630 (Gen9.5, 24 EU, ~1.5 G bilinear texels/s sustained in LLC)
@@ -2641,6 +2638,7 @@ fn build_igpu_resources_with_backs(
     )
 }
 
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 fn build_fg_resources_with_backs(
     device: &ID3D12Device,
     backs: Vec<ID3D12Resource>,
@@ -2732,7 +2730,7 @@ fn build_fg_resources_with_backs(
                 None,
                 &mut r,
             )?;
-            Ok(r.ok_or_else(|| anyhow::anyhow!("missing texture"))?)
+            r.ok_or_else(|| anyhow::anyhow!("missing texture"))
         };
 
         let tex_a = make_tex(
@@ -3103,6 +3101,7 @@ fn build_fg_resources_with_backs(
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 fn build_fg_resources(
     device: &ID3D12Device,
     swap_chain: &IDXGISwapChain3,
@@ -3202,6 +3201,7 @@ unsafe fn record_copy_from_ring(
 
 /// Records upload of `res.upload` into `curr_tex` (`parity == 0 => tex_b`, `parity == 1 => tex_a`)
 /// plus optional pyramid build and optical flow estimation (`hierarchical = true` vs Simo's original).
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 unsafe fn record_upload_and_flow(
     list: &ID3D12GraphicsCommandList,
     pipes: &FgPipelines,
@@ -3268,6 +3268,7 @@ unsafe fn record_upload_and_flow(
 }
 
 /// Records pyramid build and optical flow estimation once `curr_tex` holds the new frame.
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 unsafe fn record_flow_passes(
     list: &ID3D12GraphicsCommandList,
     pipes: &FgPipelines,
@@ -3613,6 +3614,7 @@ unsafe fn record_flow_passes(
 }
 
 /// Computes the smoothed 1/8-res coarse trust map and copies it to `same.trust_rb`.
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 unsafe fn record_same_trust_passes(
     list: &ID3D12GraphicsCommandList,
     pipes: &FgPipelines,
@@ -3767,6 +3769,7 @@ unsafe fn record_same_trust_passes(
 }
 
 /// Records the same-card bidirectional warp draw sampling smoothed 1/8-res `trust_tex`.
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 unsafe fn record_same_warp_draw(
     list: &ID3D12GraphicsCommandList,
     pipes: &FgPipelines,
@@ -3879,6 +3882,7 @@ unsafe fn record_same_warp_draw(
 }
 
 /// Records the warp draw into `res.backs[back_idx]` (caller transitions `back` before/after).
+#[allow(clippy::too_many_arguments, reason = "pass resources passed as-is")]
 unsafe fn record_warp_draw(
     list: &ID3D12GraphicsCommandList,
     pipes: &FgPipelines,
@@ -4180,21 +4184,20 @@ impl IgpuWorker {
             if stopped {
                 break;
             }
-            if let Some((w, h, f)) = resize {
-                if let Err(e) = self.handle_resize(w, h, f) {
-                    tracing::warn!(%e, "iGPU swap chain resize failed");
-                }
+            if let Some((w, h, f)) = resize
+                && let Err(e) = self.handle_resize(w, h, f)
+            {
+                tracing::warn!(%e, "iGPU swap chain resize failed");
             }
             let Some(pkt) = pkt else { continue };
             if (pkt.width, pkt.height, pkt.format)
                 != (self.res.width, self.res.height, self.res.format)
+                && let Err(e) = self.handle_resize(pkt.width, pkt.height, pkt.format)
             {
-                if let Err(e) = self.handle_resize(pkt.width, pkt.height, pkt.format) {
-                    tracing::warn!(%e, "iGPU swap chain match-resize failed");
-                    let mut st = shared.0.lock().unwrap_or_else(|e| e.into_inner());
-                    st.recycle = Some(pkt.bytes);
-                    continue;
-                }
+                tracing::warn!(%e, "iGPU swap chain match-resize failed");
+                let mut st = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                st.recycle = Some(pkt.bytes);
+                continue;
             }
 
             let now = Instant::now();
@@ -5349,21 +5352,20 @@ impl SameCardWorker {
                 shared.idle_cv.notify_all();
                 break;
             }
-            if let Some((w, h, f)) = resize {
-                if let Err(e) = self.handle_resize(w, h, f) {
-                    tracing::warn!(%e, "same-card FG swap chain resize failed");
-                }
+            if let Some((w, h, f)) = resize
+                && let Err(e) = self.handle_resize(w, h, f)
+            {
+                tracing::warn!(%e, "same-card FG swap chain resize failed");
             }
             let Some(job) = job else { continue };
             if (job.width, job.height, job.format)
                 != (self.res.width, self.res.height, self.res.format)
+                && let Err(e) = self.handle_resize(job.width, job.height, job.format)
             {
-                if let Err(e) = self.handle_resize(job.width, job.height, job.format) {
-                    tracing::warn!(%e, "same-card FG swap chain match-resize failed");
-                    let mut flags = completed_slots.lock().unwrap_or_else(|e| e.into_inner());
-                    flags[job.slot_idx] = true;
-                    continue;
-                }
+                tracing::warn!(%e, "same-card FG swap chain match-resize failed");
+                let mut flags = completed_slots.lock().unwrap_or_else(|e| e.into_inner());
+                flags[job.slot_idx] = true;
+                continue;
             }
 
             let now = Instant::now();
@@ -5504,7 +5506,7 @@ mod tests {
         assert!(guard.update(15.5, 12.0, 12, t0 + Duration::from_secs(5), "test")); // starts 2s hold
         assert!(guard.update(15.5, 12.0, 13, t0 + Duration::from_millis(6500), "test")); // < 2s
         assert!(!guard.update(15.5, 12.0, 14, t0 + Duration::from_millis(7100), "test")); // > 2s resumes
-        assert!(guard.update(10.0, 12.0, 15, t0 + Duration::from_secs(8), "test") == false);
+        assert!(!guard.update(10.0, 12.0, 15, t0 + Duration::from_secs(8), "test"));
         assert!(guard.update(10.0, 12.0, 16, t0 + Duration::from_millis(9100), "test"));
         assert!(!guard.update(10.0, 0.0, 17, t0 + Duration::from_millis(9200), "test"));
         let (est_flow, est_warp) = estimate_uhd630_budget_ms(1280, 720, true);
@@ -5799,6 +5801,10 @@ mod tests {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "test fixture resources passed as-is"
+    )]
     fn render_moving_obj_frame(
         bg: &[u8],
         w: u32,

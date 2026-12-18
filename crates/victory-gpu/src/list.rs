@@ -1014,7 +1014,7 @@ fn fold_uavs(list: &crate::host::HostList, host: &mut Vec<Barrier>, on_buffers: 
     UAV_FOLD_STATS[1].fetch_add(asked + u64::from(on_buffers), Relaxed);
     UAV_FOLD_STATS[2].fetch_add(u64::from(full), Relaxed);
     UAV_FOLD_STATS[3].fetch_add(kept, Relaxed);
-    if calls % 50_000 == 0 {
+    if calls.is_multiple_of(50_000) {
         let [_, asked, full, kept] = UAV_FOLD_STATS.each_ref().map(|c| c.load(Relaxed));
         tracing::info!(
             calls,
@@ -3104,7 +3104,7 @@ pub(super) fn barrier_groups_textures(this: This, words: &[u64], had_buf: bool) 
         D3D12_RESOURCE_BARRIER_TYPE_UAV, D3D12_RESOURCE_STATES as State,
         D3D12_RESOURCE_UAV_BARRIER,
     };
-    if words.len() % 2 != 0 {
+    if !words.len().is_multiple_of(2) {
         return;
     }
     #[cfg(feature = "diagnostics")]

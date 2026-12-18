@@ -25,7 +25,7 @@ use std::sync::{Mutex, RwLock};
 /// Active readback classification mode:
 /// - `0`: off (pass-through)
 /// - `1`: conservative GPU-only (`cpu_access == 0`, 4 KiB-isolated or dedicated buffer)
-///        + texture readback filter (`(cpu_access & 2) == 0`)
+///   + texture readback filter (`(cpu_access & 2) == 0`)
 /// - `2`: aggressive (`(cpu_access & 2) == 0` for all buffers and textures)
 static MODE: AtomicU8 = AtomicU8::new(0);
 static ANY: AtomicBool = AtomicBool::new(false);
@@ -806,60 +806,60 @@ mod tests {
         reset(1);
 
         // 1. Page-isolated GPU-only buffer (cpu_access=0, 4 KiB aligned).
-        on_alloc(0xd8000_0000, 0x28000, 0, 1);
+        on_alloc(0x000d_8000_0000, 0x28000, 0, 1);
         // 2. Unaligned GPU-only buffer (cpu_access=0, not 4 KiB aligned).
-        on_alloc(0xd8010_0100, 0x800, 0, 1);
+        on_alloc(0x000d_8010_0100, 0x800, 0, 1);
         // 3. CPU-write-only buffer (cpu_access=1, 4 KiB aligned).
-        on_alloc(0xd8020_0000, 0x10000, 1, 1);
+        on_alloc(0x000d_8020_0000, 0x10000, 1, 1);
         // 4. CPU-readback ring buffer in Heap 2 WC (cpu_access=2).
-        on_alloc(0xd8030_0000, 0x4000, 2, 1);
+        on_alloc(0x000d_8030_0000, 0x4000, 2, 1);
         // 5. Water sim texture (cpu_access=3).
-        on_alloc(0xd8040_0000, 0x40000, 3, 1);
+        on_alloc(0x000d_8040_0000, 0x40000, 3, 1);
 
         // Page-isolated GPU-only skipped even inside a LOOSE window.
         assert_eq!(
-            filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000),
+            filter_gpu_write(0x000d_8000_0000, 0x28000, false, 0x000d_8000_0000, 0x400000),
             WriteFilter::SkipAll
         );
         // Unaligned GPU-only: kept in a LOOSE window, skipped for a dedicated buffer.
         assert_eq!(
-            filter_gpu_write(0xd8010_0100, 0x800, false, 0xd8000_0000, 0x400000),
+            filter_gpu_write(0x000d_8010_0100, 0x800, false, 0x000d_8000_0000, 0x400000),
             WriteFilter::KeepWhole
         );
         assert_eq!(
-            filter_gpu_write(0xd8010_0100, 0x800, true, 0xd8010_0100, 0x800),
+            filter_gpu_write(0x000d_8010_0100, 0x800, true, 0x000d_8010_0100, 0x800),
             WriteFilter::SkipAll
         );
         // CPU-write-only kept in Mode 1.
         assert_eq!(
-            filter_gpu_write(0xd8020_0000, 0x10000, true, 0xd8020_0000, 0x10000),
+            filter_gpu_write(0x000d_8020_0000, 0x10000, true, 0x000d_8020_0000, 0x10000),
             WriteFilter::KeepWhole
         );
         // CPU-readback ALWAYS kept.
         assert_eq!(
-            filter_gpu_write(0xd8030_0000, 0x4000, true, 0xd8030_0000, 0x4000),
+            filter_gpu_write(0x000d_8030_0000, 0x4000, true, 0x000d_8030_0000, 0x4000),
             WriteFilter::KeepWhole
         );
         // Unregistered ALWAYS kept.
         assert_eq!(
-            filter_gpu_write(0xd9999_0000, 0x4000, true, 0xd9999_0000, 0x4000),
+            filter_gpu_write(0x000d_9999_0000, 0x4000, true, 0x000d_9999_0000, 0x4000),
             WriteFilter::KeepWhole
         );
 
         // Texture readback filter: skips cpu_access 0 & 1, keeps 2, 3, and unknown.
-        assert!(skip_texture_readback(0xd8000_0000));
-        assert!(skip_texture_readback(0xd8020_0000));
-        assert!(!skip_texture_readback(0xd8030_0000));
-        assert!(!skip_texture_readback(0xd8040_0000));
-        assert!(!skip_texture_readback(0xd9999_0000));
+        assert!(skip_texture_readback(0x000d_8000_0000));
+        assert!(skip_texture_readback(0x000d_8020_0000));
+        assert!(!skip_texture_readback(0x000d_8030_0000));
+        assert!(!skip_texture_readback(0x000d_8040_0000));
+        assert!(!skip_texture_readback(0x000d_9999_0000));
 
         // Free invalidates cache immediately so re-use is never misclassified.
-        on_free(0xd8000_0000);
+        on_free(0x000d_8000_0000);
         assert_eq!(
-            filter_gpu_write(0xd8000_0000, 0x28000, false, 0xd8000_0000, 0x400000),
+            filter_gpu_write(0x000d_8000_0000, 0x28000, false, 0x000d_8000_0000, 0x400000),
             WriteFilter::KeepWhole
         );
-        assert!(!skip_texture_readback(0xd8000_0000));
+        assert!(!skip_texture_readback(0x000d_8000_0000));
     }
 
     #[test]
@@ -867,20 +867,20 @@ mod tests {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset(1);
 
-        // Layout inside [0xd5000_0000 .. 0xd5004_0000):
+        // Layout inside [0x000d_5000_0000 .. 0x000d_5004_0000):
         //   [0x0000..0x1000): GPU-only (skip)
         //   [0x1000..0x2000): CPU-readback (KEEP!)
         //   [0x2000..0x3000): GPU-only (skip)
         //   [0x3000..0x4000): unregistered (KEEP!)
-        on_alloc(0xd5000_0000, 0x1000, 0, 1);
-        on_alloc(0xd5000_1000, 0x1000, 2, 1);
-        on_alloc(0xd5000_2000, 0x1000, 0, 1);
+        on_alloc(0x000d_5000_0000, 0x1000, 0, 1);
+        on_alloc(0x000d_5000_1000, 0x1000, 2, 1);
+        on_alloc(0x000d_5000_2000, 0x1000, 0, 1);
 
         assert_eq!(
-            filter_gpu_write(0xd5000_0000, 0x4000, false, 0xd5000_0000, 0x400000),
+            filter_gpu_write(0x000d_5000_0000, 0x4000, false, 0x000d_5000_0000, 0x400000),
             WriteFilter::KeepSubranges(vec![
-                (0xd5000_1000, 0xd5000_2000),
-                (0xd5000_3000, 0xd5000_4000),
+                (0x000d_5000_1000, 0x000d_5000_2000),
+                (0x000d_5000_3000, 0x000d_5000_4000),
             ])
         );
     }
@@ -890,23 +890,23 @@ mod tests {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset(2);
 
-        on_alloc(0xd6000_0000, 0x4000, 0, 1);
+        on_alloc(0x000d_6000_0000, 0x4000, 0, 1);
         assert_eq!(
-            filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000),
+            filter_gpu_write(0x000d_6000_0000, 0x4000, false, 0x000d_6000_0000, 0x400000),
             WriteFilter::SkipAll
         );
 
         // Re-allocated as CPU-readback without prior on_free -> must self-heal!
-        on_alloc(0xd6000_0000, 0x4000, 2, 1);
+        on_alloc(0x000d_6000_0000, 0x4000, 2, 1);
         assert_eq!(
-            filter_gpu_write(0xd6000_0000, 0x4000, false, 0xd6000_0000, 0x400000),
+            filter_gpu_write(0x000d_6000_0000, 0x4000, false, 0x000d_6000_0000, 0x400000),
             WriteFilter::KeepWhole
         );
 
         // Mode 2 skips cpu_access=1 (CPU-write only) readbacks too.
-        on_alloc(0xd6010_0100, 0x200, 1, 1);
+        on_alloc(0x000d_6010_0100, 0x200, 1, 1);
         assert_eq!(
-            filter_gpu_write(0xd6010_0100, 0x200, false, 0xd6000_0000, 0x400000),
+            filter_gpu_write(0x000d_6010_0100, 0x200, false, 0x000d_6000_0000, 0x400000),
             WriteFilter::SkipAll
         );
     }
@@ -918,36 +918,36 @@ mod tests {
 
         // Two page-isolated GPU-only sub-allocations and one CPU-writable one
         // inside a big heap slab.
-        on_alloc(0xd7000_0000, 0x4000, 0, 1);
-        on_alloc(0xd7000_4000, 0x4000, 0, 1);
-        on_alloc(0xd7000_8000, 0x4000, 1, 1);
+        on_alloc(0x000d_7000_0000, 0x4000, 0, 1);
+        on_alloc(0x000d_7000_4000, 0x4000, 0, 1);
+        on_alloc(0x000d_7000_8000, 0x4000, 1, 1);
         // Unaligned GPU-only sub-allocation (not page-isolated -> never skipped).
-        on_alloc(0xd7000_c100, 0x800, 0, 1);
+        on_alloc(0x000d_7000_c100, 0x800, 0, 1);
 
         // Before initial sync, nothing is skipped.
-        assert!(!is_gpu_only_range_synced(0xd7000_0000, 0x4000));
-        assert!(!is_gpu_only_range_synced(0xd7000_4000, 0x2000));
+        assert!(!is_gpu_only_range_synced(0x000d_7000_0000, 0x4000));
+        assert!(!is_gpu_only_range_synced(0x000d_7000_4000, 0x2000));
 
         // Partial update covering only half of alloc 1 must NOT mark it synced.
-        mark_gpu_only_synced(0xd7000_0000, 0xd7000_2000);
-        assert!(!is_gpu_only_range_synced(0xd7000_0000, 0x2000));
+        mark_gpu_only_synced(0x000d_7000_0000, 0x000d_7000_2000);
+        assert!(!is_gpu_only_range_synced(0x000d_7000_0000, 0x2000));
 
         // Full update covering alloc 1 and alloc 2 marks both synced, leaves
         // cpu_access=1 and unaligned untouched.
-        mark_gpu_only_synced(0xd7000_0000, 0xd7001_0000);
-        assert!(is_gpu_only_range_synced(0xd7000_0000, 0x4000));
-        assert!(is_gpu_only_range_synced(0xd7000_4000, 0x2000));
-        assert!(!is_gpu_only_range_synced(0xd7000_8000, 0x4000));
-        assert!(!is_gpu_only_range_synced(0xd7000_c100, 0x800));
+        mark_gpu_only_synced(0x000d_7000_0000, 0x000d_7001_0000);
+        assert!(is_gpu_only_range_synced(0x000d_7000_0000, 0x4000));
+        assert!(is_gpu_only_range_synced(0x000d_7000_4000, 0x2000));
+        assert!(!is_gpu_only_range_synced(0x000d_7000_8000, 0x4000));
+        assert!(!is_gpu_only_range_synced(0x000d_7000_c100, 0x800));
 
         // Host copy / DirectStorage write overlapping alloc 1 invalidates ONLY
         // alloc 1; alloc 2 stays synced.
-        invalidate_synced(0xd7000_1000, 0x100);
-        assert!(!is_gpu_only_range_synced(0xd7000_0000, 0x4000));
-        assert!(is_gpu_only_range_synced(0xd7000_4000, 0x4000));
+        invalidate_synced(0x000d_7000_1000, 0x100);
+        assert!(!is_gpu_only_range_synced(0x000d_7000_0000, 0x4000));
+        assert!(is_gpu_only_range_synced(0x000d_7000_4000, 0x4000));
 
         // Freeing alloc 2 invalidates it immediately.
-        on_free(0xd7000_4000);
-        assert!(!is_gpu_only_range_synced(0xd7000_4000, 0x4000));
+        on_free(0x000d_7000_4000);
+        assert!(!is_gpu_only_range_synced(0x000d_7000_4000, 0x4000));
     }
 }

@@ -638,7 +638,7 @@ pub(crate) fn task18_line(frames: f64) {
                 std::mem::take(&mut *map.lock().unwrap_or_else(|e| e.into_inner()))
                     .into_iter()
                     .collect();
-            all.sort_by(|a, b| b.1.cmp(&a.1));
+            all.sort_by_key(|e| std::cmp::Reverse(e.1));
             all.iter()
                 .take(8)
                 .map(|((file, line), n)| format!("{file}:{line} {:.0}", *n as f64 / frames))
@@ -1276,7 +1276,7 @@ impl State {
                 tracing::warn!("a list ran again after its descriptor tables were given back")
             });
         }
-        out.extend(self.dynamic.drain(..));
+        out.append(&mut self.dynamic);
         self.fresh_tables.clear();
         self.fresh_tables_content.clear();
         self.direct_ready_gen = self.direct_ready_gen.wrapping_add(1);
@@ -1629,21 +1629,12 @@ impl<T> SweepRanges<T> {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct BufferSweep {
     passes: u64,
     ranges: SweepRanges<crate::shadow::Shadow>,
     // Last refresh frame and covered interval for throttled, unwatched copies.
     unwatched: std::collections::HashMap<u64, (u64, u64, u64)>,
-}
-
-impl Default for BufferSweep {
-    fn default() -> Self {
-        Self {
-            passes: 0,
-            ranges: SweepRanges::default(),
-            unwatched: Default::default(),
-        }
-    }
 }
 
 impl<T> HeapRanges<T> {
@@ -8508,6 +8499,7 @@ impl State {
 
     /// Places a `MESH_PACKED_KIND` (GPU bump-allocated) job into the current
     /// extended 8-source batch or opens a new one (`VICTORY_MESH_PACKED=1`).
+    #[allow(clippy::too_many_arguments, reason = "job fields passed as-is")]
     fn batched_mesh_packed(
         &mut self,
         list: &HostList,

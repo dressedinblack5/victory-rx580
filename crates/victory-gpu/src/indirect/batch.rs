@@ -975,11 +975,12 @@ impl Table {
     /// of the host copy `id`, once the pass has run: a job of it is added if
     /// there is none. `None` if the pass cannot read that copy or has no
     /// room for another job.
+    #[cfg(test)]
     pub(crate) fn place(&mut self, id: u64, offset: u64, kind: u32) -> Option<u64> {
         self.place_emu(id, offset, kind, 0)
     }
 
-    /// [`Table::place`] with a job's last word ([`emu`]; 0 for every kind but
+    /// `Table::place` with a job's last word ([`emu`]; 0 for every kind but
     /// an emulated mesh record's).
     pub(crate) fn place_emu(&mut self, id: u64, offset: u64, kind: u32, last: u32) -> Option<u64> {
         let source = self.sources[..self.source_count]

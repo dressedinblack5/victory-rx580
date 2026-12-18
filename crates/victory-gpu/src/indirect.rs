@@ -395,7 +395,7 @@ fn make_with_fits(fits: bool) -> windows::core::Result<Clamp> {
 fn meta() -> Option<&'static Clamp> {
     static META: std::sync::OnceLock<Option<Clamp>> = std::sync::OnceLock::new();
     META.get_or_init(|| {
-        let Some(h) = host() else { return None };
+        let h = host()?;
         match make_shader_for(&h.device, META_SOURCE, "mesh_emu_meta") {
             Ok(c) => Some(c),
             Err(e) => {
@@ -407,6 +407,7 @@ fn meta() -> Option<&'static Clamp> {
     .as_ref()
 }
 
+#[cfg(test)]
 fn make_for(device: &ID3D12Device) -> windows::core::Result<Clamp> {
     make_shader_for(device, SOURCE, "clamp")
 }
@@ -1033,8 +1034,6 @@ pub(crate) fn open_batch(
         if targeted && let Some(ref b_res) = budget_res {
             let raw = windows::core::Interface::as_raw(b_res) as usize;
             if !seen_raw[..seen_n].contains(&raw) {
-                seen_raw[seen_n] = raw;
-                seen_n += 1;
                 target_bufs.push(b_res);
             }
         }

@@ -511,23 +511,23 @@ pub(crate) fn install(device: *mut c_void) {
             for (i, slot) in [9usize, 10, 11, 14, 47].into_iter().enumerate() {
                 OTHER[i] = *vt.add(slot);
             }
-            *vt.add(9) = allocator as usize;
-            *vt.add(10) = graphics as usize;
-            *vt.add(11) = compute as usize;
-            *vt.add(14) = descriptors as usize;
-            *vt.add(47) = state as usize;
+            *vt.add(9) = allocator as *const () as usize;
+            *vt.add(10) = graphics as *const () as usize;
+            *vt.add(11) = compute as *const () as usize;
+            *vt.add(14) = descriptors as *const () as usize;
+            *vt.add(47) = state as *const () as usize;
             for (i, slot) in [48usize, 49, 81, 69, 76].into_iter().enumerate() {
                 MORE[i] = *vt.add(slot);
             }
-            *vt.add(48) = open_address as usize;
-            *vt.add(49) = open_mapping as usize;
-            *vt.add(81) = open_address1 as usize;
-            *vt.add(69) = committed2 as usize;
-            *vt.add(76) = committed3 as usize;
-            *vt.add(27) = committed as usize;
-            *vt.add(28) = heap as usize;
-            *vt.add(53) = committed1 as usize;
-            *vt.add(54) = heap1 as usize;
+            *vt.add(48) = open_address as *const () as usize;
+            *vt.add(49) = open_mapping as *const () as usize;
+            *vt.add(81) = open_address1 as *const () as usize;
+            *vt.add(69) = committed2 as *const () as usize;
+            *vt.add(76) = committed3 as *const () as usize;
+            *vt.add(27) = committed as *const () as usize;
+            *vt.add(28) = heap as *const () as usize;
+            *vt.add(53) = committed1 as *const () as usize;
+            *vt.add(54) = heap1 as *const () as usize;
             VirtualProtect(vt.cast(), 96 * 8, was, &mut was);
         }
         tracing::info!("alloc watch: host device allocations counted by caller");

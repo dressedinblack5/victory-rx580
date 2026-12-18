@@ -157,10 +157,12 @@ fn take_readback(host: &crate::host::Host, total: u64) -> Option<(ID3D12Resource
         let mut pool = SPARE_READBACKS.lock().unwrap_or_else(|e| e.into_inner());
         let mut best: Option<usize> = None;
         for (i, entry) in pool.0.iter().enumerate() {
-            if entry.ready_after <= safe_at && entry.size >= total && entry.size <= max_size {
-                if best.is_none_or(|b| entry.size < pool.0[b].size) {
-                    best = Some(i);
-                }
+            if entry.ready_after <= safe_at
+                && entry.size >= total
+                && entry.size <= max_size
+                && best.is_none_or(|b| entry.size < pool.0[b].size)
+            {
+                best = Some(i);
             }
         }
         if let Some(i) = best {

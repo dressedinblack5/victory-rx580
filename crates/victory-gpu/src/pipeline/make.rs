@@ -762,6 +762,7 @@ fn world_frame_offset(frame: u64, waiting: u64) -> Option<u64> {
     (start != u64::MAX).then(|| frame.saturating_sub(start))
 }
 
+#[allow(clippy::too_many_arguments, reason = "pass counters passed as-is")]
 fn effective_wait_slot_and_budget(
     fast_wait: bool,
     screen: bool,

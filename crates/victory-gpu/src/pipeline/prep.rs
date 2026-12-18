@@ -98,6 +98,12 @@ pub struct Controller {
     last_status_write: Mutex<Option<Instant>>,
 }
 
+impl Default for Controller {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Controller {
     pub const fn new() -> Self {
         Self {
@@ -426,10 +432,10 @@ impl Controller {
                     .is_ok()
             {
                 // Ignore a stale token that was already sitting in skip.txt at boot (prev == 0 and state != SkippedBackground).
-                if prev != 0 || self.state() == PrepState::SkippedBackground {
-                    if self.request_resume_wait() {
-                        wake = true;
-                    }
+                if (prev != 0 || self.state() == PrepState::SkippedBackground)
+                    && self.request_resume_wait()
+                {
+                    wake = true;
                 }
             }
         }
@@ -440,10 +446,9 @@ impl Controller {
                     .last_skip_token
                     .compare_exchange(prev, tok, Ordering::AcqRel, Ordering::Relaxed)
                     .is_ok()
+                && (prev != 0 || self.state() == PrepState::Waiting)
             {
-                if prev != 0 || self.state() == PrepState::Waiting {
-                    self.request_skip();
-                }
+                self.request_skip();
             }
         }
         wake

@@ -3329,7 +3329,7 @@ pub(crate) fn written_shapes_line() -> String {
         sums[i].1 += b;
     }
     let mut top: Vec<(&Shape, &(u64, u64))> = map.iter().collect();
-    top.sort_unstable_by(|a, b| b.1.1.cmp(&a.1.1));
+    top.sort_unstable_by_key(|e| std::cmp::Reverse(e.1.1));
     let mut out = format!(
         "depth {} {} MB, render targets {} {} MB, unordered only {} {} MB; largest:",
         sums[0].0,
@@ -3373,7 +3373,7 @@ pub(crate) fn written_shapes_line() -> String {
             })
             .filter(|g| g.1 > 0)
             .collect();
-        grown.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        grown.sort_unstable_by_key(|g| std::cmp::Reverse(g.1));
         out.push_str(" grew since the last line:");
         for (shape, n, b) in grown.into_iter().take(8) {
             out.push_str(&format!(

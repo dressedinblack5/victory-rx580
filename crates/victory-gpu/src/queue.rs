@@ -1050,7 +1050,7 @@ extern "system" fn present(
                     if ov.is_none() {
                         static MISS: AtomicU64 = AtomicU64::new(0);
                         let n = MISS.fetch_add(1, Ordering::Relaxed);
-                        if n < 4 || n % 600 == 0 {
+                        if n < 4 || n.is_multiple_of(600) {
                             tracing::warn!(
                                 frame,
                                 planes,
@@ -1102,7 +1102,7 @@ extern "system" fn present(
                 if ov.is_none() {
                     static MISS_SYNC: AtomicU64 = AtomicU64::new(0);
                     let n = MISS_SYNC.fetch_add(1, Ordering::Relaxed);
-                    if n < 4 || n % 600 == 0 {
+                    if n < 4 || n.is_multiple_of(600) {
                         tracing::warn!(
                             frame,
                             planes,

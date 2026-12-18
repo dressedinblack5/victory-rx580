@@ -430,7 +430,7 @@ pub(crate) fn line(frames: f64) {
     let to_pct = |t100ns: u64| ((t100ns as f64) / 10_000.0) * 100.0 / cpu_capacity_ms;
 
     let total_100ns = total_user_100ns + total_kern_100ns;
-    top.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    top.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
     let top_str: String = top
         .iter()
         .take(6)
@@ -440,7 +440,7 @@ pub(crate) fn line(frames: f64) {
 
     let mut helper_vec: Vec<(u64, String)> =
         helper_roles.into_iter().map(|(k, v)| (v, k)).collect();
-    helper_vec.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    helper_vec.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
     let helpers_str: String = helper_vec
         .iter()
         .take(6)
@@ -449,7 +449,7 @@ pub(crate) fn line(frames: f64) {
         .join(", ");
 
     let mut drv_vec: Vec<(u64, String)> = drv_modules.into_iter().map(|(k, v)| (v, k)).collect();
-    drv_vec.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    drv_vec.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
     let drv_str: String = drv_vec
         .iter()
         .take(3)
@@ -493,7 +493,7 @@ pub(crate) fn line(frames: f64) {
             .into_iter()
             .map(|((g, m), c)| (c, NAMES.get(g as usize).copied().unwrap_or("?"), m))
             .collect();
-        items.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        items.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
         let summary: String = items
             .iter()
             .map(|(c, g, m)| format!("{g}:{m}x{c}"))

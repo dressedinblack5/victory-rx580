@@ -128,10 +128,11 @@ pub(crate) fn device_removed(device: &ID3D12Device) {
         let mut node = crumbs.pHeadAutoBreadcrumbNode;
         while let Some(n) = node.as_ref() {
             let done = n.pLastBreadcrumbValue.as_ref().copied().unwrap_or(0);
-            if done > 0 && done < n.BreadcrumbCount {
-                if let Some(list) = n.pCommandList.as_ref() {
-                    stuck.push(list.as_raw() as usize);
-                }
+            if done > 0
+                && done < n.BreadcrumbCount
+                && let Some(list) = n.pCommandList.as_ref()
+            {
+                stuck.push(list.as_raw() as usize);
             }
             node = n.pNext;
         }

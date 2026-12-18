@@ -211,7 +211,7 @@ pub(crate) fn place_for(start: u64, len: u64, window: bool) -> Option<Placed> {
         Err(None) => {
             STATS[4].fetch_add(1, Ordering::Relaxed);
             if views_on() {
-                why(private_why(start as usize, len as usize));
+                why(private_why(start as usize));
             }
             None
         }
@@ -1686,6 +1686,141 @@ pub(crate) fn tick() {
     }
 }
 
+/// `VICTORY_INPLACE_VIEWS=1`: view memory that is one run of a section made
+/// committed (`VICTORY_XMEM_COMMIT=1`) is placed over the section itself,
+/// opened once as a host heap: the title's pages are the card's, no copy.
+fn views_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_INPLACE_VIEWS").is_some_and(|v| v == "1"))
+}
+
+/// `VICTORY_INPLACE_SECTIONS_MB` (1024): most bytes of title sections open
+/// as host heaps at once.
+fn sections_most() -> u64 {
+    static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        std::env::var("VICTORY_INPLACE_SECTIONS_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(1024)
+            << 20
+    })
+}
+
+/// Heaps opened on whole sections, by handle (`None`: the host refused).
+static SECTION_HEAPS: std::sync::Mutex<Vec<(usize, Option<ID3D12Heap>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn place_view(
+    device: &ID3D12Device,
+    section: usize,
+    offset: u64,
+    start: u64,
+    len: u64,
+) -> Option<Placed> {
+    let bytes_all = {
+        let v = views();
+        let &(bytes, committed) = v.sections.get(&section)?;
+        if !committed {
+            drop(v);
+            // A reserved section: open the title's own view of these pages
+            // (committed by the runtime before it shows them).
+            let at = start & !(K64 as u64 - 1);
+            let size = (start + len.max(1)).next_multiple_of(K64 as u64) - at;
+            let heap = match open(device, From::Part(at as usize, size as usize)) {
+                Ok(h) => h,
+                Err(e) => {
+                    static SAID: AtomicU64 = AtomicU64::new(0);
+                    if SAID.fetch_add(1, Ordering::Relaxed) < 4 {
+                        tracing::warn!(error = %e, "a title view not opened as a host heap");
+                    }
+                    return None;
+                }
+            };
+            let buffer = place(device, &heap, 0, size).ok()?;
+            // SAFETY: a live buffer.
+            let gpu = unsafe { buffer.GetGPUVirtualAddress() } + (start - at);
+            return Some(Placed {
+                buffer,
+                heap,
+                gpu,
+                bias: start - at,
+            });
+        }
+        bytes
+    };
+    let at = offset & !(K64 as u64 - 1);
+    let size = (offset + len.max(1)).next_multiple_of(K64 as u64) - at;
+    if at + size > bytes_all {
+        return None;
+    }
+    let heap = {
+        let mut heaps = SECTION_HEAPS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, h)) = heaps.iter().find(|h| h.0 == section) {
+            h.clone()?
+        } else {
+            // On a card sharing the PC's memory every opened section counts
+            // whole against the card's budget: close the ones nothing placed
+            // in any more, and past `VICTORY_INPLACE_SECTIONS_MB` copy instead.
+            heaps.retain(|(_, h)| h.as_ref().is_none_or(|h| crate::host::references(h) > 1));
+            let open_bytes: u64 = heaps
+                .iter()
+                .filter(|h| h.1.is_some())
+                .map(|h| views().sections.get(&h.0).map_or(0, |s| s.0))
+                .sum();
+            if open_bytes + bytes_all > sections_most() {
+                STATS[6].fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            let opened = open(device, From::Section(section));
+            if let Err(e) = &opened {
+                tracing::warn!(error = %e, "a title section not opened as a host heap");
+            }
+            let h = opened.ok();
+            heaps.push((section, h.clone()));
+            h?
+        }
+    };
+    let buffer = place(device, &heap, at, size).ok()?;
+    // SAFETY: a live buffer.
+    let gpu = unsafe { buffer.GetGPUVirtualAddress() } + (offset - at);
+    Some(Placed {
+        buffer,
+        heap,
+        gpu,
+        bias: offset - at,
+    })
+}
+
+/// Why title memory was turned down: view run (not opened), view scattered,
+/// view holes, free/reserved, not private, protection, too short.
+static WHY: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+fn why(i: usize) {
+    let n = WHY[i].fetch_add(1, Ordering::Relaxed);
+    if n.is_multiple_of(300) {
+        let w: Vec<u64> = WHY.iter().map(|a| a.load(Ordering::Relaxed)).collect();
+        tracing::info!(
+            ?w,
+            "in place turned down [view-run, view-scattered, view-holes, reserved, not-private, protect, short]"
+        );
+    }
+}
+fn private_why(at: usize) -> usize {
+    // SAFETY: as in private_whole.
+    let mut info: mem::MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: as in private_whole.
+    let n = unsafe { mem::VirtualQuery(at as *const c_void, &mut info, size_of_val(&info)) };
+    if n == 0 || info.State != mem::MEM_COMMIT {
+        3
+    } else if info.Type != mem::MEM_PRIVATE {
+        4
+    } else if info.Protect != mem::PAGE_READWRITE {
+        5
+    } else {
+        6
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1973,140 +2108,5 @@ pub(crate) mod tests {
             views_gone(view as usize, 3 * K64);
             mem::VirtualFree(base as *mut c_void, 0, mem::MEM_RELEASE);
         }
-    }
-}
-
-/// `VICTORY_INPLACE_VIEWS=1`: view memory that is one run of a section made
-/// committed (`VICTORY_XMEM_COMMIT=1`) is placed over the section itself,
-/// opened once as a host heap: the title's pages are the card's, no copy.
-fn views_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_INPLACE_VIEWS").is_some_and(|v| v == "1"))
-}
-
-/// `VICTORY_INPLACE_SECTIONS_MB` (1024): most bytes of title sections open
-/// as host heaps at once.
-fn sections_most() -> u64 {
-    static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *MOST.get_or_init(|| {
-        std::env::var("VICTORY_INPLACE_SECTIONS_MB")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(1024)
-            << 20
-    })
-}
-
-/// Heaps opened on whole sections, by handle (`None`: the host refused).
-static SECTION_HEAPS: std::sync::Mutex<Vec<(usize, Option<ID3D12Heap>)>> =
-    std::sync::Mutex::new(Vec::new());
-
-fn place_view(
-    device: &ID3D12Device,
-    section: usize,
-    offset: u64,
-    start: u64,
-    len: u64,
-) -> Option<Placed> {
-    let bytes_all = {
-        let v = views();
-        let &(bytes, committed) = v.sections.get(&section)?;
-        if !committed {
-            drop(v);
-            // A reserved section: open the title's own view of these pages
-            // (committed by the runtime before it shows them).
-            let at = start & !(K64 as u64 - 1);
-            let size = (start + len.max(1)).next_multiple_of(K64 as u64) - at;
-            let heap = match open(device, From::Part(at as usize, size as usize)) {
-                Ok(h) => h,
-                Err(e) => {
-                    static SAID: AtomicU64 = AtomicU64::new(0);
-                    if SAID.fetch_add(1, Ordering::Relaxed) < 4 {
-                        tracing::warn!(error = %e, "a title view not opened as a host heap");
-                    }
-                    return None;
-                }
-            };
-            let buffer = place(device, &heap, 0, size).ok()?;
-            // SAFETY: a live buffer.
-            let gpu = unsafe { buffer.GetGPUVirtualAddress() } + (start - at);
-            return Some(Placed {
-                buffer,
-                heap,
-                gpu,
-                bias: start - at,
-            });
-        }
-        bytes
-    };
-    let at = offset & !(K64 as u64 - 1);
-    let size = (offset + len.max(1)).next_multiple_of(K64 as u64) - at;
-    if at + size > bytes_all {
-        return None;
-    }
-    let heap = {
-        let mut heaps = SECTION_HEAPS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, h)) = heaps.iter().find(|h| h.0 == section) {
-            h.clone()?
-        } else {
-            // On a card sharing the PC's memory every opened section counts
-            // whole against the card's budget: close the ones nothing placed
-            // in any more, and past `VICTORY_INPLACE_SECTIONS_MB` copy instead.
-            heaps.retain(|(_, h)| h.as_ref().is_none_or(|h| crate::host::references(h) > 1));
-            let open_bytes: u64 = heaps
-                .iter()
-                .filter(|h| h.1.is_some())
-                .map(|h| views().sections.get(&h.0).map_or(0, |s| s.0))
-                .sum();
-            if open_bytes + bytes_all > sections_most() {
-                STATS[6].fetch_add(1, Ordering::Relaxed);
-                return None;
-            }
-            let opened = open(device, From::Section(section));
-            if let Err(e) = &opened {
-                tracing::warn!(error = %e, "a title section not opened as a host heap");
-            }
-            let h = opened.ok();
-            heaps.push((section, h.clone()));
-            h?
-        }
-    };
-    let buffer = place(device, &heap, at, size).ok()?;
-    // SAFETY: a live buffer.
-    let gpu = unsafe { buffer.GetGPUVirtualAddress() } + (offset - at);
-    Some(Placed {
-        buffer,
-        heap,
-        gpu,
-        bias: offset - at,
-    })
-}
-
-/// Why title memory was turned down: view run (not opened), view scattered,
-/// view holes, free/reserved, not private, protection, too short.
-static WHY: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
-fn why(i: usize) {
-    let n = WHY[i].fetch_add(1, Ordering::Relaxed);
-    if n % 300 == 0 {
-        let w: Vec<u64> = WHY.iter().map(|a| a.load(Ordering::Relaxed)).collect();
-        tracing::info!(
-            ?w,
-            "in place turned down [view-run, view-scattered, view-holes, reserved, not-private, protect, short]"
-        );
-    }
-}
-fn private_why(at: usize, len: usize) -> usize {
-    // SAFETY: as in private_whole.
-    let mut info: mem::MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: as in private_whole.
-    let n = unsafe { mem::VirtualQuery(at as *const c_void, &mut info, size_of_val(&info)) };
-    if n == 0 || info.State != mem::MEM_COMMIT {
-        3
-    } else if info.Type != mem::MEM_PRIVATE {
-        4
-    } else if info.Protect != mem::PAGE_READWRITE {
-        5
-    } else {
-        6
     }
 }

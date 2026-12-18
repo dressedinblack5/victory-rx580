@@ -642,7 +642,7 @@ pub(crate) mod rstat {
         let top = TOP.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(top) = top {
             let mut v: Vec<_> = top.into_iter().collect();
-            v.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+            v.sort_by_key(|e| std::cmp::Reverse(e.1.0));
             let mut s = String::new();
             for (start, (us, n, ch, size, w, h, eb, bl, p)) in v.iter().take(8) {
                 s.push_str(&format!(
@@ -3214,7 +3214,7 @@ mod allocation_costs {
             );
             for (b, &count) in spread.iter().enumerate() {
                 assert!(
-                    count >= 2 && count <= 18,
+                    (2..=18).contains(&count),
                     "spread bucket {b} skewed ({count}/64) for stride {stride:#x}: {spread:?}"
                 );
             }

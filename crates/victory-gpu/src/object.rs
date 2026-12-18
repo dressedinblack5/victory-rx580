@@ -76,11 +76,12 @@ pub(crate) extern "system" fn add_ref(this: This) -> u32 {
 #[cfg(windows)]
 pub(crate) fn try_add_ref(this: This) -> bool {
     // SAFETY: caller holds the lock the object's destructor must acquire.
-    unsafe { &*this }
-        .refs
-        .try_update(Ordering::Acquire, Ordering::Relaxed, |n| {
-            if n == 0 { None } else { n.checked_add(1) }
-        })
+    let refs = &unsafe { &*this }.refs;
+    let cur = refs.load(Ordering::Relaxed);
+    let Some(next) = (if cur == 0 { None } else { cur.checked_add(1) }) else {
+        return false;
+    };
+    refs.compare_exchange(cur, next, Ordering::Acquire, Ordering::Relaxed)
         .is_ok()
 }
 
