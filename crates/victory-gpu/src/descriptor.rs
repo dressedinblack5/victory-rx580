@@ -1923,7 +1923,12 @@ fn record(handle: u64, view: View) {
     // SAFETY: the handle is a descriptor slot, at least 16 bytes.
     unsafe { (handle as *mut [u32; 3]).write_unaligned([VIEW_TAG, i, generation]) };
     #[cfg(windows)]
-    mirror(handle);
+    {
+        // Tell the fallback's heap scan now, not after mirror()'s lookup:
+        // it must not see this fresh record as one no store told of.
+        crate::port_descriptors::mark_early(handle);
+        mirror(handle);
+    }
 }
 
 /// Whether released title resources invalidate their views first and wait for
@@ -2288,8 +2293,16 @@ pub(crate) extern "system" fn copy_simple(_: This, count: u32, dst: u64, src: u6
             std::ptr::copy(src as *const u8, dst as *mut u8, len as usize)
         };
         #[cfg(windows)]
-        for i in 0..u64::from(count) {
-            mirror(dst + i * step);
+        {
+            // Tell every destination slot now, before the per-slot mirrors
+            // below (each makes a host descriptor): a copy seen by the
+            // fallback in this window must not read as untold.
+            for i in 0..u64::from(count) {
+                crate::port_descriptors::mark_early(dst + i * step);
+            }
+            for i in 0..u64::from(count) {
+                mirror(dst + i * step);
+            }
         }
     }
 }

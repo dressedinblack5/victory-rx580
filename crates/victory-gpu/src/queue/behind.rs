@@ -863,8 +863,11 @@ pub(super) fn on() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        (std::env::var_os("VICTORY_ASYNC_SUBMIT").is_some_and(|v| v == "1")
-            || crate::list::thin::wanted())
+        // `=0` forces it off even with thin lists (lower input latency;
+        // the AB phases measured no slower, and less queued, without it).
+        !std::env::var_os("VICTORY_ASYNC_SUBMIT").is_some_and(|v| v == "0")
+            && (std::env::var_os("VICTORY_ASYNC_SUBMIT").is_some_and(|v| v == "1")
+                || crate::list::thin::wanted())
             && started()
     })
 }

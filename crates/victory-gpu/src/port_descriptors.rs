@@ -193,13 +193,28 @@ pub(crate) fn adopted(start: u64) -> bool {
 /// marked heap.
 #[inline]
 pub(crate) fn mark(handle: u64) {
+    if mark_slot_at(handle) {
+        MARKED_BY_US.fetch_add(1, Relaxed);
+    }
+}
+
+/// Marks `handle`'s slot without counting it: the caller marks it counted
+/// once it makes the slot ([`crate::descriptor::mirror`]), but the fallback
+/// must not see the fresh record unmarked meanwhile.
+#[inline]
+pub(crate) fn mark_early(handle: u64) {
+    mark_slot_at(handle);
+}
+
+#[inline]
+fn mark_slot_at(handle: u64) -> bool {
     let len = MARKS.len.load(Acquire);
     if len == 0 {
-        return;
+        return false;
     }
     let at = handle.wrapping_sub(MARKS.start.load(Relaxed));
     if at >= len {
-        return;
+        return false;
     }
     let slot = (at / 32) as usize;
     // SAFETY: the maps are leaked, as long as the length says.
@@ -207,7 +222,7 @@ pub(crate) fn mark(handle: u64) {
         (*MARKS.slots.load(Relaxed).add(slot)).store(1, Release);
         (*MARKS.chunks.load(Relaxed).add(slot / CHUNK)).store(1, Release);
     }
-    MARKED_BY_US.fetch_add(1, Relaxed);
+    true
 }
 
 /// Whether slot `index`'s mark is set (told, not yet taken).
@@ -724,6 +739,15 @@ mod tests {
         mark(start + 5 * 32);
         assert!(take(start).is_none());
         assert_eq!(MARKS.len.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn early_mark_marks_the_slot_before_it_is_counted() {
+        let start = 0x1000_2000u64;
+        assert!(adopt_now(start, 4));
+        mark_early(start + 32);
+        assert_eq!(take(start).unwrap(), [(1, 1)]);
+        let_go(start);
     }
 
     #[test]

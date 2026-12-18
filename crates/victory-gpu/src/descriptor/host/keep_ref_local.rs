@@ -497,10 +497,8 @@ impl<R: KeepResource> LocalBuffer<R> {
         let old_raw = swap_slot(slot, new_raw);
         drop(extra_drop);
         if old_raw == new_raw {
-            if inserted_fresh {
-                if let Some(removed) = self.entries.remove(&new_raw) {
-                    drop(removed.res);
-                }
+            if inserted_fresh && let Some(removed) = self.entries.remove(&new_raw) {
+                drop(removed.res);
             }
             return;
         }
@@ -1400,8 +1398,7 @@ mod tests {
                                         {
                                             None
                                         } else {
-                                            let old =
-                                                std::mem::replace(&mut *guard, Some(res.clone()));
+                                            let old = guard.replace(res.clone());
                                             id[idx].store(raw, Ordering::Release);
                                             old
                                         }

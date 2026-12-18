@@ -2643,10 +2643,104 @@ fn known_holes() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_KNOWN_HOLES").is_none_or(|v| v != "0") && light())
 }
 
+/// Placeholder ranges the runtime told of ([`title_memory_placeholder`]):
+/// under Wine the region query in `placeholder_at` is unanswered, so without
+/// this no block is ever held as a known hole and every asking re-asks each
+/// hole (thousands of questions a frame). Entries go away on
+/// [`title_memory_freed`].
+static PLACES: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
+
+/// The runtime reserved `[at, at + len)` as a placeholder: its uncommitted
+/// blocks are known holes until that reservation is freed
+/// ([`title_memory_freed`]). Committed blocks are ignored wherever memory is
+/// told of ([`title_memory_allocated`], [`title_memory_remapped`]).
+pub fn title_memory_placeholder(at: usize, len: usize) {
+    if len == 0 || !known_holes() {
+        return;
+    }
+    let end = at.saturating_add(len);
+    let mut places = PLACES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut start = at;
+    let mut stop = end;
+    if let Some((&s, &e)) = places.range(..=at).next_back() {
+        if e >= at {
+            start = s;
+            stop = stop.max(e);
+        }
+    }
+    loop {
+        let next = places.range(start..).next().map(|(&s, &e)| (s, e));
+        let Some((s, e)) = next else { break };
+        if s > stop {
+            break;
+        }
+        places.remove(&s);
+        stop = stop.max(e);
+    }
+    places.insert(start, stop);
+}
+
+fn forget_placeholders(at: usize, end: usize) {
+    if end <= at {
+        return;
+    }
+    let mut places = PLACES.lock().unwrap_or_else(|e| e.into_inner());
+    let keys: Vec<usize> = places
+        .range(..end)
+        .filter(|&(_, &e)| e > at)
+        .map(|(&s, _)| s)
+        .collect();
+    for s in keys {
+        if let Some(e) = places.remove(&s) {
+            if s < at {
+                places.insert(s, at);
+            }
+            if e > end {
+                places.insert(end, e);
+            }
+        }
+    }
+}
+
+fn placeholder_registered(block: usize) -> bool {
+    let addr = block * BLOCK;
+    let places = PLACES.lock().unwrap_or_else(|e| e.into_inner());
+    places
+        .range(..=addr)
+        .next_back()
+        .is_some_and(|(_, &e)| addr < e)
+}
+
 /// Whether `block` lies in a placeholder: a reservation in which pages come
 /// to be only by mapping a view (or an allocation) in its place, which an
 /// ordinary commit cannot do.
+#[cfg(test)]
 fn placeholder(block: usize) -> bool {
+    placeholder_at(block, uncommitted_state(block))
+}
+
+#[cfg(test)]
+fn uncommitted_state(block: usize) -> bool {
+    use windows_sys::Win32::System::Memory::{
+        MEM_FREE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, VirtualQuery,
+    };
+    // SAFETY: plain data filled in by the query.
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid out pointer of the right size.
+    let n = unsafe { VirtualQuery((block * BLOCK) as *const _, &mut info, size_of_val(&info)) };
+    n != 0 && matches!(info.State, MEM_RESERVE | MEM_FREE)
+}
+
+/// Whether `block` is a placeholder with its state already known (one
+/// question for the whole region, in [`guard`]): ranges the runtime told of
+/// count without asking again, which is what makes them usable under Wine.
+fn placeholder_at(block: usize, uncommitted: bool) -> bool {
+    if !uncommitted {
+        return false;
+    }
+    if placeholder_registered(block) {
+        return true;
+    }
     /// `MEMORY_REGION_INFORMATION` (ntddk).
     #[repr(C)]
     #[derive(Default)]
@@ -4097,7 +4191,7 @@ fn protect_here_as(g: &Guards, from: usize, to: usize, clean: bool) {
         }
         if block < uncommitted_until {
             g.absent.insert(block);
-            if known_holes() && placeholder(block) {
+            if known_holes() && placeholder_at(block, true) {
                 g.held.insert(block);
             }
         }
@@ -4706,6 +4800,7 @@ pub fn title_memory_freed(at: usize, len: usize) {
         allocation_end(at, at)
     };
     crate::wc::title_memory_freed(at, wc_end);
+    forget_placeholders(at, wc_end);
     if len != 0 {
         forget_views(at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
     } else if VIEWS.any(at / BLOCK, at / BLOCK + 1) {
@@ -7698,5 +7793,30 @@ mod blocks_all_tests {
         }
         assert!(Blocks::new().all(5, 5));
         assert!(!Blocks::new().all(5, 6));
+    }
+}
+
+#[cfg(test)]
+mod placeholders_tests {
+    use super::*;
+
+    #[test]
+    fn registered_ranges_merge_and_split() {
+        let at = 0x7fff_0000_0000usize;
+        if known_holes() {
+            title_memory_placeholder(at, PAGE);
+            title_memory_placeholder(at + PAGE, PAGE);
+            assert_eq!(PLACES.lock().unwrap().get(&at), Some(&(at + 2 * PAGE)));
+            forget_placeholders(at + PAGE, at + 2 * PAGE);
+            assert_eq!(PLACES.lock().unwrap().get(&at), Some(&(at + PAGE)));
+        } else {
+            PLACES.lock().unwrap().insert(at, at + PAGE);
+        }
+        assert!(placeholder_registered(at / PAGE));
+        assert!(placeholder_registered((at + PAGE - 1) / PAGE));
+        assert!(!placeholder_registered((at + PAGE) / PAGE));
+        assert!(!placeholder_at(at / PAGE, false));
+        forget_placeholders(at, at + PAGE);
+        assert!(!placeholder_registered(at / PAGE));
     }
 }

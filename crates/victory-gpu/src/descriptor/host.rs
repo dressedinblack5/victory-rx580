@@ -2055,6 +2055,7 @@ fn off_elements_reason(
     (element > 0 && !offset.is_multiple_of(element)).then_some(3)
 }
 
+#[cfg(test)]
 fn off_elements(offset: u64, stride: u32, raw: bool, element: u64, has_raw_twins: bool) -> bool {
     off_elements_reason(offset, stride, raw, element, has_raw_twins).is_some()
 }
@@ -2088,45 +2089,6 @@ fn twinned(view: &View) -> bool {
 fn view_bytes() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_VIEW_BYTES").is_none_or(|v| v != "0"))
-}
-
-/// The copy the buffer view of `[start, start + len)` is made on: `shadow`, the one
-/// its buffer has, or one of the view's own bytes ([`off_elements`]).
-/// Probes once whether [`move_raw`] recognizes this GPU driver's non-shader-visible
-/// raw buffer SRV descriptor layout (works on RDNA 3/4; fails on Polaris RX 570/580/590
-/// and RDNA 2 where CPU descriptor handles point to driver structs).
-fn move_raw_supported() -> bool {
-    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SUPPORTED.get_or_init(|| {
-        let (Some(host), Some(at)) = (host(), staged(false, 1)) else {
-            return false;
-        };
-        let Some((buffer, _)) = host.shared_buffer(256) else {
-            return false;
-        };
-        let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
-            Format: DXGI_FORMAT_R32_TYPELESS,
-            ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
-            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-                Buffer: D3D12_BUFFER_SRV {
-                    FirstElement: 8,
-                    NumElements: 16,
-                    StructureByteStride: 0,
-                    Flags: D3D12_BUFFER_SRV_FLAG_RAW,
-                },
-            },
-        };
-        // SAFETY: this thread's staged slot and a live buffer.
-        let start = unsafe {
-            host.device
-                .CreateShaderResourceView(&buffer, Some(&desc), at);
-            buffer.GetGPUVirtualAddress() + 32
-        };
-        let ok = move_raw(at, start, 64, 8);
-        null_buffer_view(at);
-        ok
-    })
 }
 
 /// Whether read-only buffer SRVs (structured or typed) whose start offset is
@@ -4476,7 +4438,7 @@ impl HostHeap {
                 // Sweep stale or idle (> 64 frames unused) entries every 16 frames
                 // so released resources' `Keep` refs drop promptly without per-frame wipes.
                 if cur_frame.saturating_sub(views.last_sweep_frame) >= 16 {
-                    if let Some(b) = batch.as_deref_mut() {
+                    if let Some(b) = batch {
                         b.flush();
                     }
                     views.last_sweep_frame = cur_frame;
@@ -4543,92 +4505,91 @@ impl HostHeap {
             // Last-hit shortcut: replay the previous fresh hit for this key
             // (same recording/epoch/wipe generation, generations rechecked)
             // without probing `made_persistent` again.
-            if let Some(c) = views.last_hit.as_ref() {
-                if c.key == key
-                    && c.recording == recording
-                    && c.epoch == list_epoch
-                    && c.cache_epoch == views.cache_epoch
-                    && c.wipe_gen == views.wipe_gen
-                    && gens_fresh_hot(c.gens_slot, c.gens_val)
-                {
-                    let is_twin = c.flags & LV_TWIN != 0;
-                    self.table_word(index, c.word);
-                    if let Some(b) = batch.as_deref_mut() {
-                        self.note_written(index);
-                        b.push(self.cpu(index), slot_at(c.at));
-                        if is_twin && twins {
-                            let raw_idx = self.raw + index;
-                            self.note_written(raw_idx);
-                            b.push(self.cpu(raw_idx), slot_at(c.at + 1));
-                            self.twins[index as usize]
-                                .store(true, std::sync::atomic::Ordering::Relaxed);
-                        } else {
-                            self.clear_twin(index);
-                        }
+            if let Some(c) = views.last_hit.as_ref()
+                && c.key == key
+                && c.recording == recording
+                && c.epoch == list_epoch
+                && c.cache_epoch == views.cache_epoch
+                && c.wipe_gen == views.wipe_gen
+                && gens_fresh_hot(c.gens_slot, c.gens_val)
+            {
+                let is_twin = c.flags & LV_TWIN != 0;
+                self.table_word(index, c.word);
+                if let Some(b) = batch.as_deref_mut() {
+                    self.note_written(index);
+                    b.push(self.cpu(index), slot_at(c.at));
+                    if is_twin && twins {
+                        let raw_idx = self.raw + index;
+                        self.note_written(raw_idx);
+                        b.push(self.cpu(raw_idx), slot_at(c.at + 1));
+                        self.twins[index as usize]
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
                     } else {
-                        self.copy_from(index, slot_at(c.at));
-                        if is_twin && twins {
-                            self.copy_from(self.raw + index, slot_at(c.at + 1));
-                            self.twins[index as usize]
-                                .store(true, std::sync::atomic::Ordering::Relaxed);
-                        } else {
-                            self.clear_twin(index);
-                        }
+                        self.clear_twin(index);
                     }
-                    self.keep_ref(index, c.kept.as_ref());
-                    let eff_kind = used_kind
-                        .or_else(|| is_selected.then(|| decode_lv_kind(c.flags)).flatten());
-                    let (needs_readable, depth_hit) = match eff_kind {
-                        Some(victory_shader::native::ResourceType::Srv)
-                            if c.ready_rec == recording
-                                && c.ready_epoch == list_epoch as u32
-                                && c.ready_depth == tested_depth =>
-                        {
-                            (false, c.flags & LV_DEPTH_HIT != 0)
-                        }
-                        Some(_) => {
-                            *out_view = views
-                                .cold_views
-                                .get((c.at >> 1) as usize)
-                                .and_then(|v| v.clone());
-                            (out_view.is_some(), false)
-                        }
-                        None => (false, false),
-                    };
-                    let mark_texture_tabled = if let Some(tidx) = title_slot
-                        && c.flags & LV_TEXTURE != 0
+                } else {
+                    self.copy_from(index, slot_at(c.at));
+                    if is_twin && twins {
+                        self.copy_from(self.raw + index, slot_at(c.at + 1));
+                        self.twins[index as usize]
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    } else {
+                        self.clear_twin(index);
+                    }
+                }
+                self.keep_ref(index, c.kept.as_ref());
+                let eff_kind =
+                    used_kind.or_else(|| is_selected.then(|| decode_lv_kind(c.flags)).flatten());
+                let (needs_readable, depth_hit) = match eff_kind {
+                    Some(victory_shader::native::ResourceType::Srv)
+                        if c.ready_rec == recording
+                            && c.ready_epoch == list_epoch as u32
+                            && c.ready_depth == tested_depth =>
                     {
-                        let want_read = eff_kind.is_some();
-                        let same = (c.flags & LV_TABLED_VALID != 0)
-                            && c.tabled_rec == recording
-                            && c.tabled_slot == tidx
-                            && ((c.flags & LV_TABLED_READ != 0) == want_read);
-                        if !same {
-                            if let Some(c2) = views.last_hit.as_mut() {
-                                c2.tabled_rec = recording;
-                                c2.tabled_slot = tidx;
-                                c2.flags |= LV_TABLED_VALID;
-                                if want_read {
-                                    c2.flags |= LV_TABLED_READ;
-                                } else {
-                                    c2.flags &= !LV_TABLED_READ;
-                                }
+                        (false, c.flags & LV_DEPTH_HIT != 0)
+                    }
+                    Some(_) => {
+                        *out_view = views
+                            .cold_views
+                            .get((c.at >> 1) as usize)
+                            .and_then(|v| v.clone());
+                        (out_view.is_some(), false)
+                    }
+                    None => (false, false),
+                };
+                let mark_texture_tabled = if let Some(tidx) = title_slot
+                    && c.flags & LV_TEXTURE != 0
+                {
+                    let want_read = eff_kind.is_some();
+                    let same = (c.flags & LV_TABLED_VALID != 0)
+                        && c.tabled_rec == recording
+                        && c.tabled_slot == tidx
+                        && ((c.flags & LV_TABLED_READ != 0) == want_read);
+                    if !same {
+                        if let Some(c2) = views.last_hit.as_mut() {
+                            c2.tabled_rec = recording;
+                            c2.tabled_slot = tidx;
+                            c2.flags |= LV_TABLED_VALID;
+                            if want_read {
+                                c2.flags |= LV_TABLED_READ;
+                            } else {
+                                c2.flags &= !LV_TABLED_READ;
                             }
-                            Some(want_read)
-                        } else {
-                            None
                         }
+                        Some(want_read)
                     } else {
                         None
-                    };
-                    return Some(ListedFastHit {
-                        hit: true,
-                        kind: eff_kind,
-                        needs_readable,
-                        depth_hit,
-                        mark_texture_tabled,
-                    });
-                }
+                    }
+                } else {
+                    None
+                };
+                return Some(ListedFastHit {
+                    hit: true,
+                    kind: eff_kind,
+                    needs_readable,
+                    depth_hit,
+                    mark_texture_tabled,
+                });
             }
 
             let mut stale_at: Option<u32> = None;
@@ -4894,7 +4855,7 @@ impl HostHeap {
                 false
             };
             self.table_word(index, word);
-            if let Some(b) = batch.as_deref_mut() {
+            if let Some(b) = batch {
                 self.note_written(index);
                 b.push(self.cpu(index), slot_at(at));
                 if twin && twins {
@@ -5164,7 +5125,7 @@ impl HostHeap {
             }
             let made = &views.made[&words];
             self.table_word(index, made.word);
-            if let Some(b) = batch.as_deref_mut() {
+            if let Some(b) = batch {
                 self.note_written(index);
                 b.push(self.cpu(index), views.slot(made.at));
                 if made.twin && twins {
@@ -5523,6 +5484,10 @@ impl HostHeap {
     /// thread, copies its cached CBV + raw-twin staging descriptors into `index`
     /// (batched via `batch`) and returns `Some(primary_slot)` so the caller skips
     /// scratch allocation, `defer_constants`, and both D3D12 `Create*View` calls.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "constant-buffer listing threads the title call's arguments through"
+    )]
     pub(crate) fn try_listed_constant(
         &self,
         recording: u64,
@@ -5531,7 +5496,7 @@ impl HostHeap {
         address: u64,
         size: u32,
         index: u32,
-        mut batch: Option<&mut DescCopyBatch>,
+        batch: Option<&mut DescCopyBatch>,
     ) -> Option<u32> {
         // (A constant buffer here or, on `None`, by the caller: no typed view.)
         self.table_word(index, 0);
@@ -5545,7 +5510,7 @@ impl HostHeap {
                 .as_ref()
                 .filter(|c| c.recording == recording && c.epoch == epoch)?;
             let entry = cbvs.map.get(&(heap_ptr, address, size))?;
-            if let Some(b) = batch.as_deref_mut() {
+            if let Some(b) = batch {
                 self.note_written(index);
                 b.push(self.cpu(index), cbvs.slot(entry.at));
                 if entry.has_twin && twins {
@@ -5586,7 +5551,7 @@ impl HostHeap {
         index: u32,
         buffer: &ID3D12Resource,
         gpu: u64,
-        mut batch: Option<&mut DescCopyBatch>,
+        batch: Option<&mut DescCopyBatch>,
     ) {
         self.table_word(index, 0);
         static HOLDS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -5641,7 +5606,7 @@ impl HostHeap {
                         .CreateShaderResourceView(buffer, Some(&raw), cbvs.slot(at + 1))
                 };
             }
-            if let Some(b) = batch.as_deref_mut() {
+            if let Some(b) = batch {
                 self.note_written(index);
                 b.push(self.cpu(index), cbv_dst);
                 if has_twin {
@@ -6033,6 +5998,20 @@ impl HostHeap {
                         return Some(view);
                     }
                 }
+            }
+            // The slot already shows exactly this view (only the generation
+            // moved): keep its descriptor instead of making it again.
+            if !later
+                && shown != 0
+                && let Some(old) = view_at(shown as u32, (shown >> 32) as u32)
+                && old == view
+            {
+                KEPT_VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.quick_is(index, key);
+                self.made.set(index, key);
+                drop(held);
+                self.unmake_stale(index, stale);
+                return Some(view);
             }
             // A texture made while lists sent before it may still run: those
             // read this slot by index, and must not find it ([`show_new_later`]).
