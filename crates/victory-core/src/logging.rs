@@ -61,31 +61,31 @@ pub fn init(default_level: &str) {
         .unwrap_or_else(|| EnvFilter::new(default_level));
     // With `VICTORY_LOG_FILE` set the log goes to that file instead of the
     // console (under Wine a console window beside the game); unset, stderr.
-    if let Ok(path) = std::env::var("VICTORY_LOG_FILE") {
-        if !path.trim().is_empty() {
-            match file_writer(&path) {
-                Some(writer) => {
-                    let ok = tracing_subscriber::registry()
-                        .with(CAP)
-                        .with(filter.clone())
-                        .with(
-                            tracing_subscriber::fmt::layer()
-                                .with_target(true)
-                                .with_ansi(false)
-                                .with_writer(writer),
-                        )
-                        .try_init()
-                        .is_ok();
-                    if ok {
-                        return;
-                    }
-                    eprintln!(
-                        "victory: VICTORY_LOG_FILE={path} opened but logger already set; logging to stderr"
-                    );
+    if let Ok(path) = std::env::var("VICTORY_LOG_FILE")
+        && !path.trim().is_empty()
+    {
+        match file_writer(&path) {
+            Some(writer) => {
+                let ok = tracing_subscriber::registry()
+                    .with(CAP)
+                    .with(filter.clone())
+                    .with(
+                        tracing_subscriber::fmt::layer()
+                            .with_target(true)
+                            .with_ansi(false)
+                            .with_writer(writer),
+                    )
+                    .try_init()
+                    .is_ok();
+                if ok {
+                    return;
                 }
-                None => {
-                    eprintln!("victory: cannot open VICTORY_LOG_FILE={path}; logging to stderr")
-                }
+                eprintln!(
+                    "victory: VICTORY_LOG_FILE={path} opened but logger already set; logging to stderr"
+                );
+            }
+            None => {
+                eprintln!("victory: cannot open VICTORY_LOG_FILE={path}; logging to stderr")
             }
         }
     }

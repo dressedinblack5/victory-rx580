@@ -320,6 +320,10 @@ unsafe fn bind_shader_material_params_inner(
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_bind_shader_material_params(
     mat: *const u8,
     ctx: *mut u8,
@@ -339,7 +343,7 @@ type ReleaseSlotFn = unsafe extern "win64" fn(*mut u8, usize);
 const CLEAR_SLOTS_START: usize = 0xdb40;
 const CLEAR_SLOTS_END: usize = 0x12180;
 const CLEAR_SLOTS_COUNT: usize = (CLEAR_SLOTS_END - CLEAR_SLOTS_START) / 8; // 2,248 pointers
-const _: () = assert!(CLEAR_SLOTS_COUNT % 4 == 0);
+const _: () = assert!(CLEAR_SLOTS_COUNT.is_multiple_of(4));
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
@@ -381,6 +385,10 @@ unsafe fn clear_slots_scalar(ctx: *mut u8, release: ReleaseSlotFn) {
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_clear_bound_descriptor_slots(ctx: *mut u8) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: matches `+0x4da9ec0` exactly.
@@ -662,11 +670,19 @@ unsafe fn bind_descriptor_tables_impl<const IS_COMPUTE: bool>(ctx: *mut u8, base
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_bind_gfx_descriptor_tables(ctx: *mut u8) {
     let base = IMAGE_BASE.load(Relaxed);
     unsafe { bind_descriptor_tables_impl::<false>(ctx, base) };
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_bind_cmp_descriptor_tables(ctx: *mut u8) {
     let base = IMAGE_BASE.load(Relaxed);
     unsafe { bind_descriptor_tables_impl::<true>(ctx, base) };
@@ -755,6 +771,10 @@ unsafe fn indirect_draw_flush_prefix(ctx: *mut u8, base: usize) -> *mut u8 {
 }
 
 /// Replacement for `FUN_144e33e10` (`+0x4e33e10`).
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_indirect_draw_dispatch(
     ctx: *mut u8,
     arg_obj: *const u8,
@@ -782,6 +802,10 @@ pub extern "win64" fn recomp_indirect_draw_dispatch(
 }
 
 /// Replacement for `FUN_14555e800` (`+0x555e800`).
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_indirect_draw_offset(ctx: *mut u8, ptr: u64) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: verified against `+0x555e800` lines `14555e93c..14555e97c`.

@@ -132,15 +132,13 @@ unsafe fn critical_section_lock_inner(
     // and execute inline `PAUSE` instead of calling out-of-line `+0x4f4b620`.
     if spin_budget != 0 {
         loop {
-            if state == UNLOCKED_STATE {
-                match state_atomic.compare_exchange_weak(UNLOCKED_STATE, desired, Acquire, Relaxed)
-                {
-                    Ok(_) => {
-                        unsafe { (lock.add(0x10) as *mut u32).write(1) };
-                        return;
-                    }
-                    Err(_) => {}
-                }
+            if state == UNLOCKED_STATE
+                && state_atomic
+                    .compare_exchange_weak(UNLOCKED_STATE, desired, Acquire, Relaxed)
+                    .is_ok()
+            {
+                unsafe { (lock.add(0x10) as *mut u32).write(1) };
+                return;
             }
             core::hint::spin_loop();
             spin_budget -= 1;
@@ -173,6 +171,10 @@ unsafe fn critical_section_lock_inner(
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_critical_section_lock(lock: *mut u8) {
     // SAFETY: globals initialized once at install before any title thread runs.
     unsafe {
@@ -203,6 +205,10 @@ const MPMC_RING_CAP: u32 = 0x800;
 /// - `[ring + 0x04]`: `AtomicU32` dequeue tail
 /// - `[ring + 0x08..0x2008]`: `[AtomicU32; 2048]` per-slot sequence numbers
 /// - `[ring + 0x2008..0x6008]`: `[u64; 2048]` per-slot payloads
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_mpmc_priority_pop(pool: *const u8) -> usize {
     // SAFETY: `pool` is a valid RAGE priority queue array passed by the title.
     unsafe {
@@ -306,6 +312,10 @@ pub extern "win64" fn recomp_mark_streaming_bit(base_id: u32, packed: u32) {
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_mark_streaming_bit_raw(mgr: *const u8, id: u32) {
     unsafe { mark_streaming_bit_raw_inner(mgr, id) };
 }
@@ -363,6 +373,10 @@ unsafe fn mpmc_drain_queue_inner(q: *mut u8, handle_item: DrainItemFn) {
     }
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_mpmc_drain_queue(q: *mut u8) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: `IMAGE_BASE` is initialized once before detours are installed.

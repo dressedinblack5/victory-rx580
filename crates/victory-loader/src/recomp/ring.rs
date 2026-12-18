@@ -75,6 +75,10 @@ struct RingShard {
 }
 
 impl RingShard {
+    #[allow(
+        clippy::declare_interior_mutable_const,
+        reason = "static array template, one copy per element"
+    )]
     const ZERO: Self = Self {
         fast: AtomicU64::new(0),
         slow: AtomicU64::new(0),

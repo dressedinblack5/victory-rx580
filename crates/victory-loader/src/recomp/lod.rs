@@ -109,6 +109,10 @@ fn get_lod_multipliers_inner(
     (a, b)
 }
 
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_get_lod_multipliers(cat: u32, out_a: *mut f32, out_b: *mut f32) {
     let base = IMAGE_BASE.load(Relaxed);
     // SAFETY: global addresses verified against `+0x1a7930`.

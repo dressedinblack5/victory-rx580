@@ -213,6 +213,10 @@ struct TableShard {
 }
 
 impl TableShard {
+    #[allow(
+        clippy::declare_interior_mutable_const,
+        reason = "static array template, one copy per element"
+    )]
     const ZERO: Self = Self {
         gfx_tables: AtomicU64::new(0),
         cmp_tables: AtomicU64::new(0),
@@ -1084,7 +1088,7 @@ mod tests {
             layout[0x0d] = 1;
             layout[0x0f] = 2;
             let entries = layout.as_mut_ptr().add(0x18) as *mut u32;
-            *entries.add(0) = 2 | (0 << 16);
+            *entries.add(0) = 2;
             *entries.add(1) = 3 | 0x8000 | (1 << 16); // bit 15 set -> null_srv[4]
             *entries.add(2) = 1 | (2 << 12) | (2 << 16); // bits 12..14 = 2 -> null_uav[2]
             *entries.add(3) = 7 | (3 << 16);

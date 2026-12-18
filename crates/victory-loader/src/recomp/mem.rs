@@ -95,9 +95,9 @@ unsafe extern "win64" fn recomp_alloc_heap0or2(
     // verified against `game_scarlett_master.exe` 1.0.2.1.
     let ptr = unsafe {
         let alloc_fn: HeapAllocFn = if heap_bits <= 1 {
-            std::mem::transmute(base + ALLOC_HEAP2_WC_RVA)
+            std::mem::transmute::<usize, HeapAllocFn>(base + ALLOC_HEAP2_WC_RVA)
         } else {
-            std::mem::transmute(base + ALLOC_HEAP0_CACHED_RVA)
+            std::mem::transmute::<usize, HeapAllocFn>(base + ALLOC_HEAP0_CACHED_RVA)
         };
         alloc_fn(eff_size, eff_align)
     };
@@ -131,9 +131,9 @@ unsafe extern "win64" fn recomp_free_heap0or2(heap_bits: u8, ptr: *mut u8) {
             on_free(ptr as u64);
         }
         let free_fn: HeapFreeFn = if heap_bits <= 1 {
-            std::mem::transmute(base + FREE_HEAP2_WC_RVA)
+            std::mem::transmute::<usize, HeapFreeFn>(base + FREE_HEAP2_WC_RVA)
         } else {
-            std::mem::transmute(base + FREE_HEAP0_CACHED_RVA)
+            std::mem::transmute::<usize, HeapFreeFn>(base + FREE_HEAP0_CACHED_RVA)
         };
         free_fn(ptr);
     }
@@ -242,11 +242,11 @@ mod tests {
 
         extern "win64" fn fake_alloc_h2(sz: u64, _align: u64) -> *mut u8 {
             HEAP2_CALLS.fetch_add(1, Relaxed);
-            (0xd5000_0000u64 + sz) as *mut u8
+            (0x000d_5000_0000_u64 + sz) as *mut u8
         }
         extern "win64" fn fake_alloc_h0(sz: u64, _align: u64) -> *mut u8 {
             HEAP0_CALLS.fetch_add(1, Relaxed);
-            (0xd0010_0000u64 + sz) as *mut u8
+            (0x000d_0010_0000_u64 + sz) as *mut u8
         }
         extern "win64" fn fake_check_special(ptr: *mut u8) -> u8 {
             u8::from(ptr as u64 == 0x1111)
@@ -313,16 +313,16 @@ mod tests {
 
             // Heap 2 (heap_bits=1), cpu_access=0 (GPU-only).
             let p1 = recomp_alloc_heap0or2(0, 1, 0x8000, 4096);
-            assert_eq!(p1 as u64, 0xd5000_8000);
+            assert_eq!(p1 as u64, 0x000d_5000_8000);
             assert_eq!(HEAP2_CALLS.load(Relaxed), 1);
-            assert_eq!(LAST_ALLOC[0].load(Relaxed), 0xd5000_8000);
+            assert_eq!(LAST_ALLOC[0].load(Relaxed), 0x000d_5000_8000);
             assert_eq!(LAST_ALLOC[1].load(Relaxed), 0x8000);
             assert_eq!(LAST_ACCESS.load(Relaxed), 0);
             assert_eq!(LAST_HEAP.load(Relaxed), 1);
 
             // Heap 0 (heap_bits=2), cpu_access=3 (CPU-RW) -> size rounded to 128.
             let p2 = recomp_alloc_heap0or2(3, 2, 100, 16);
-            assert_eq!(p2 as u64, 0xd0010_0080);
+            assert_eq!(p2 as u64, 0x000d_0010_0080);
             assert_eq!(HEAP0_CALLS.load(Relaxed), 1);
             assert_eq!(LAST_ALLOC[1].load(Relaxed), 128);
             assert_eq!(LAST_ACCESS.load(Relaxed), 3);

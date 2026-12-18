@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn double_ended_bump_alloc_matches_top_and_bottom_semantics() {
-        let state = AtomicU64::new((0x1000u64 << 32) | 0x0);
+        let state = AtomicU64::new(0x1000u64 << 32);
         let pool_base = 0x1_0000_0000u64;
 
         // Bottom allocation: size=0x30, align1=16, align2=64 -> lcm=64 -> offset 0, lo becomes 0x30.

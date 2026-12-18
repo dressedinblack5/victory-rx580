@@ -31,6 +31,10 @@ pub(crate) const OPEN_HASH_LOOKUP_U32_PROLOGUE: &[u8] = &[
 /// pairs `(packed_key, val)` for `(packed_key >> 2) == (key & 0x3fff_ffff)`,
 /// and returns `1` as soon as a valid entry (`(packed_key & 3) == 0` and
 /// `val != u32::MAX`) is found.
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_lookup_shader_param(
     array: *const *const *const u8,
     count: u16,
@@ -67,6 +71,10 @@ pub extern "win64" fn recomp_lookup_shader_param(
 
 /// Replaces `FUN_140047dc0`: open-addressed power-of-two `u32 -> u32` lookup
 /// with direct-index / single-element fast paths when `[map + 0x1c] == 0`.
+#[allow(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "detour signature is fixed by the game; the raw-pointer contract is checked by the caller"
+)]
 pub extern "win64" fn recomp_open_hash_lookup_u32(
     map: *const u8,
     key: u32,
@@ -217,8 +225,8 @@ mod tests {
         // key=3 hashes to 3, key=7 collides and wraps to 0.
         entries[3 * 2] = 3;
         entries[3 * 2 + 1] = 300;
-        entries[0 * 2] = 7;
-        entries[0 * 2 + 1] = 700;
+        entries[0] = 7;
+        entries[1] = 700;
 
         let mut map_words = [0u64; 16];
         let map = map_words.as_mut_ptr() as *mut u8;
