@@ -2282,28 +2282,32 @@ pub(crate) extern "system" fn copy_simple(_: This, count: u32, dst: u64, src: u6
     };
     let len = u64::from(count) * step;
     if dst != 0 && src != 0 {
+        copy_host::apply(dst, src, len, count, step);
+    }
+}
+
+#[cfg(windows)]
+mod copy_host {
+    pub(super) fn apply(dst: u64, src: u64, len: u64, count: u32, step: u64) {
         // SAFETY: both ranges are descriptor slots the title owns.
-        #[cfg(windows)]
-        unsafe {
-            crate::titlewrite::put(dst as *mut u8, src as *const u8, len as usize)
-        };
-        // SAFETY: as above.
-        #[cfg(not(windows))]
-        unsafe {
-            std::ptr::copy(src as *const u8, dst as *mut u8, len as usize)
-        };
-        #[cfg(windows)]
-        {
-            // Tell every destination slot now, before the per-slot mirrors
-            // below (each makes a host descriptor): a copy seen by the
-            // fallback in this window must not read as untold.
-            for i in 0..u64::from(count) {
-                crate::port_descriptors::mark_early(dst + i * step);
-            }
-            for i in 0..u64::from(count) {
-                mirror(dst + i * step);
-            }
+        unsafe { crate::titlewrite::put(dst as *mut u8, src as *const u8, len as usize) };
+        // Tell every destination slot now, before the per-slot mirrors
+        // below (each makes a host descriptor): a copy seen by the
+        // fallback in this window must not read as untold.
+        for i in 0..u64::from(count) {
+            crate::port_descriptors::mark_early(dst + i * step);
         }
+        for i in 0..u64::from(count) {
+            super::mirror(dst + i * step);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod copy_host {
+    pub(super) fn apply(dst: u64, src: u64, len: u64, _count: u32, _step: u64) {
+        // SAFETY: both ranges are descriptor slots the title owns.
+        unsafe { std::ptr::copy(src as *const u8, dst as *mut u8, len as usize) };
     }
 }
 

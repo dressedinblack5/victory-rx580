@@ -7810,7 +7810,11 @@ mod placeholders_tests {
             forget_placeholders(at + PAGE, at + 2 * PAGE);
             assert_eq!(PLACES.lock().unwrap().get(&at), Some(&(at + PAGE)));
         } else {
-            PLACES.lock().unwrap().insert(at, at + PAGE);
+            // `title_memory_placeholder` is a no-op without known holes, so
+            // seed the map and still walk the split path.
+            PLACES.lock().unwrap().insert(at, at + 2 * PAGE);
+            forget_placeholders(at + PAGE, at + 2 * PAGE);
+            assert_eq!(PLACES.lock().unwrap().get(&at), Some(&(at + PAGE)));
         }
         assert!(placeholder_registered(at / PAGE));
         assert!(placeholder_registered((at + PAGE - 1) / PAGE));

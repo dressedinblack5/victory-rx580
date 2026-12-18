@@ -467,7 +467,11 @@ pub(crate) fn missed(index: u32, handle: u64, view: bool, tabled: bool, kind: u3
         .map_or(0, |w| w.load(Relaxed));
     let rip = a
         .writers
-        .get(((handle - a.start) >> 16) as usize)
+        .get(
+            handle
+                .checked_sub(a.start)
+                .map_or(usize::MAX, |d| (d >> 16) as usize),
+        )
         .map_or(0, |w| w.load(Relaxed));
     let (base, size) = (IMAGE[0].load(Relaxed), IMAGE[1].load(Relaxed));
     let name = |rip: usize| {
@@ -713,10 +717,13 @@ mod tests {
         32
     }
 
+    static ADOPTED_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Slots marked as the stores mark them, and by our calls, come out once
     /// each, as runs; outside the heap nothing is marked.
     #[test]
     fn marked_slots_are_taken_once_as_runs() {
+        let _guard = ADOPTED_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let start = 0x1000_0000u64;
         assert!(adopt_now(start, 1000));
         assert!(adopted(start) && !adopted(start + 32));
@@ -743,6 +750,7 @@ mod tests {
 
     #[test]
     fn early_mark_marks_the_slot_before_it_is_counted() {
+        let _guard = ADOPTED_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let start = 0x1000_2000u64;
         assert!(adopt_now(start, 4));
         mark_early(start + 32);
