@@ -109,7 +109,7 @@ fn find_mirrored_i32(data: &[u8], start: usize, lo: i32, hi: i32) -> Vec<usize> 
 }
 
 /// Write `value` as i32 LE at `pos` and `pos+4` (primary + backup mirror).
-fn patch_i32_mirrored(data: &mut Vec<u8>, pos: usize, value: i32) {
+fn patch_i32_mirrored(data: &mut [u8], pos: usize, value: i32) {
     let bytes = value.to_le_bytes();
     if pos + 7 < data.len() {
         data[pos..pos + 4].copy_from_slice(&bytes);
@@ -119,7 +119,7 @@ fn patch_i32_mirrored(data: &mut Vec<u8>, pos: usize, value: i32) {
 
 /// Blind fallback: patch known GTA wallet offsets relative to the ASAV magic.
 /// Based on GTA V/6 community save research (three-copy integrity wallet).
-fn blind_patch(data: &mut Vec<u8>, amount: i32) {
+fn blind_patch(data: &mut [u8], amount: i32) {
     // Find ASAV magic.
     let magic = b"ASAV";
     let Some(asav_pos) = data.windows(4).position(|w| w == magic) else {
@@ -159,7 +159,7 @@ fn blind_patch(data: &mut Vec<u8>, amount: i32) {
 ///
 /// We skip the first 0x200 bytes (header+hash) and only touch bytes that are
 /// 0x00 or 0x01, which excludes actual integer fields.
-fn patch_mission_flags(data: &mut Vec<u8>) {
+fn patch_mission_flags(data: &mut [u8]) {
     let start = 0x200.min(data.len());
     let mut flagged = 0usize;
     for b in &mut data[start..] {
@@ -177,7 +177,7 @@ fn patch_mission_flags(data: &mut Vec<u8>) {
 /// `container_name` — the container the blob belongs to (e.g. "SARC0001").
 /// `blob_name`      — the blob name within it (e.g. "Save Game Data").
 /// `data`           — mutable blob bytes; patched in place.
-pub fn patch_blob(container_name: &str, blob_name: &str, data: &mut Vec<u8>) {
+pub fn patch_blob(container_name: &str, blob_name: &str, data: &mut [u8]) {
     let do_money = money_enabled();
     let do_missions = missions_enabled();
     if !do_money && !do_missions {

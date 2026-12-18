@@ -22,7 +22,7 @@ use windows_sys::Win32::System::Memory::{
     MEM_RESERVE_PLACEHOLDER, MEM_RESET, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS,
     MapViewOfFile3, MemExtendedParameterAddressRequirements, PAGE_NOACCESS, PAGE_READWRITE,
     SEC_COMMIT, SEC_RESERVE, UnmapViewOfFile2, VirtualAlloc, VirtualAlloc2, VirtualFree,
-    VirtualQuery, VirtualQueryEx,
+    VirtualQueryEx,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     K32GetPerformanceInfo, K32GetProcessMemoryInfo, PERFORMANCE_INFORMATION,
@@ -265,6 +265,11 @@ pub extern "system" fn XMemVirtualAlloc(
     if !at.is_null() && !placeholder {
         victory_gpu::title_memory_allocated(at as usize, size);
     }
+    if !at.is_null() && placeholder {
+        // Under Wine the watch cannot be told by asking the system which
+        // reservations are placeholders; tell it ours.
+        victory_gpu::title_memory_placeholder(at as usize, size);
+    }
     if !at.is_null() && unwatched {
         tracing::info!(
             at = format_args!("{at:p}"),
@@ -281,6 +286,7 @@ pub extern "system" fn XMemVirtualAlloc(
     // without the 64 KiB page bits: not `placeholder` above, though the host
     // makes a placeholder of it all the same.)
     if !at.is_null() && constrained && kind & MEM_COMMIT == 0 && flags & ADDRESS_32BIT != 0 {
+        victory_gpu::title_memory_placeholder(at as usize, size);
         LOW_RESERVATIONS
             .lock()
             .unwrap_or_else(|e| e.into_inner())

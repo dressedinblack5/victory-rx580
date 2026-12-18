@@ -36,6 +36,7 @@ fn words(text: &str) -> Vec<Word> {
 }
 
 /// `word` of the image at `base`; `None` if it cannot be read.
+#[cfg(windows)]
 fn read(base: usize, word: &Word) -> Option<u64> {
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -90,6 +91,11 @@ pub(crate) fn start(base: usize) {
     });
 }
 
+#[cfg(not(windows))]
+fn read(_base: usize, _word: &Word) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,8 +119,13 @@ mod tests {
             bytes,
         };
         let base = memory.as_ptr() as usize;
-        assert_eq!(read(base, &word(0, 4)), Some(0x4433_2211));
-        assert_eq!(read(base, &word(2, 1)), Some(0x33));
-        assert_eq!(read(8, &word(0, 8)), None);
+        #[cfg(windows)]
+        {
+            assert_eq!(read(base, &word(0, 4)), Some(0x4433_2211));
+            assert_eq!(read(base, &word(2, 1)), Some(0x33));
+            assert_eq!(read(8, &word(0, 8)), None);
+        }
+        #[cfg(not(windows))]
+        assert_eq!(read(base, &word(0, 4)), None);
     }
 }
