@@ -17,28 +17,39 @@ extern "system" fn create_device(
     iid: *const Iid,
     out: *mut *const Object,
 ) -> HRESULT {
-    #[cfg(windows)]
-    victory_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);
-    #[cfg(windows)]
-    victory_gpu::resource::use_page_mapper(super::xmem::map_alias);
-    #[cfg(windows)]
-    victory_gpu::resource::use_many_page_mapper(super::xmem::map_aliases);
-    #[cfg(windows)]
-    victory_gpu::on_failure(host_gpu_failed);
+    alloc::install();
     device::create(adapter, parameters, iid, out)
 }
 
-/// A host GPU failure ends the run like a crash: reported to the crash log,
-/// then the process ends as the console ends a title.
+/// Hands the device the title's allocator and page mappers, and the
+/// failure hook; a no-op where there is no host GPU.
 #[cfg(windows)]
-fn host_gpu_failed(what: &str) -> ! {
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-    victory_loader::log_crash(&format!("VIctory: host GPU failure: {what}"));
-    victory_gpu::pipeline::known::flush_on_gpu_failure();
-    const DXGI_ERROR_DEVICE_REMOVED: u32 = 0x887A_0005;
-    // SAFETY: ends our own process.
-    unsafe { TerminateProcess(GetCurrentProcess(), DXGI_ERROR_DEVICE_REMOVED) };
-    unreachable!("the process has ended")
+mod alloc {
+    use super::super::xmem;
+
+    pub(super) fn install() {
+        victory_gpu::resource::use_allocator(xmem::XMemAlloc, xmem::XMemFree);
+        victory_gpu::resource::use_page_mapper(xmem::map_alias);
+        victory_gpu::resource::use_many_page_mapper(xmem::map_aliases);
+        victory_gpu::on_failure(failed);
+    }
+
+    /// A host GPU failure ends the run like a crash: reported to the crash
+    /// log, then the process ends as the console ends a title.
+    fn failed(what: &str) -> ! {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        victory_loader::log_crash(&format!("VIctory: host GPU failure: {what}"));
+        victory_gpu::pipeline::known::flush_on_gpu_failure();
+        const DXGI_ERROR_DEVICE_REMOVED: u32 = 0x887A_0005;
+        // SAFETY: ends our own process.
+        unsafe { TerminateProcess(GetCurrentProcess(), DXGI_ERROR_DEVICE_REMOVED) };
+        unreachable!("the process has ended")
+    }
+}
+
+#[cfg(not(windows))]
+mod alloc {
+    pub(super) fn install() {}
 }
 
 /// Translates `container` into the cache ([`use_shader_cache`]) ahead of

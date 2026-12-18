@@ -479,7 +479,6 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> 
     static AS_SET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let as_set = *AS_SET
         .get_or_init(|| std::env::var_os("VICTORY_TITLE_PRIORITIES").is_some_and(|v| v == "0"));
-    const HIGHEST: i32 = 2;
     let asked = priority;
     let priority = if as_set {
         priority
@@ -488,32 +487,40 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> 
     };
     let priority = cap_title_priority(priority, title_priority_max());
     let priority = title_highest().map_or(priority, |most| highest_at(priority, most));
-    // A "highest" thread is kept for the live `@title_highest` (12-04 hitches).
-    #[cfg(windows)]
-    let priority = if asked == HIGHEST {
-        victory_gpu::title_highest_thread(thread as usize, priority);
-        victory_gpu::title_highest_now(priority)
-    } else if (-15..=-2).contains(&asked) {
-        // An "idle" or "lowest" thread is kept for the live `@title_low` (12-10 sound).
-        victory_gpu::title_low_thread(thread as usize, priority);
-        victory_gpu::title_low_now(priority)
-    } else {
-        priority
-    };
-    #[cfg(windows)]
-    if thread == (-2isize as *mut c_void) && victory_gpu::denormals_on() {
-        enable_ftz_daz_current_thread();
-    }
-    #[cfg(not(windows))]
-    let _ = (asked, HIGHEST);
-    #[cfg(windows)]
-    {
+    prio_host::apply(thread, asked, priority)
+}
+
+#[cfg(windows)]
+mod prio_host {
+    use super::{c_void, enable_ftz_daz_current_thread};
+
+    const HIGHEST: i32 = 2;
+
+    pub(super) fn apply(thread: *mut c_void, asked: i32, priority: i32) -> i32 {
+        // A "highest" thread is kept for the live `@title_highest` (12-04 hitches).
+        let priority = if asked == HIGHEST {
+            victory_gpu::title_highest_thread(thread as usize, priority);
+            victory_gpu::title_highest_now(priority)
+        } else if (-15..=-2).contains(&asked) {
+            // An "idle" or "lowest" thread is kept for the live `@title_low` (12-10 sound).
+            victory_gpu::title_low_thread(thread as usize, priority);
+            victory_gpu::title_low_now(priority)
+        } else {
+            priority
+        };
+        if thread == (-2isize as *mut c_void) && victory_gpu::denormals_on() {
+            enable_ftz_daz_current_thread();
+        }
         // SAFETY: the title passes a thread handle.
         unsafe { windows_sys::Win32::System::Threading::SetThreadPriority(thread, priority) }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = thread;
+}
+
+#[cfg(not(windows))]
+mod prio_host {
+    use super::c_void;
+
+    pub(super) fn apply(_thread: *mut c_void, _asked: i32, priority: i32) -> i32 {
         priority
     }
 }
@@ -719,29 +726,13 @@ pub extern "system" fn SetThreadGroupAffinity(
     affinity: *const GroupAffinity,
     previous: *mut GroupAffinity,
 ) -> i32 {
-    #[cfg(windows)]
-    mod host {
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            pub fn SetThreadGroupAffinity(
-                thread: *mut std::ffi::c_void,
-                affinity: *const super::GroupAffinity,
-                previous: *mut super::GroupAffinity,
-            ) -> i32;
-            pub fn GetThreadGroupAffinity(
-                thread: *mut std::ffi::c_void,
-                affinity: *mut super::GroupAffinity,
-            ) -> i32;
-        }
-    }
     static FREE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let free =
         *FREE.get_or_init(|| std::env::var_os("VICTORY_TITLE_AFFINITY").is_some_and(|v| v == "0"));
-    // SAFETY: the title passes its thread handle, requested affinity, and optional output pointer.
+    // SAFETY: the title passes its thread handle, requested affinity, and
+    // optional output pointer.
     unsafe {
         if let Some(asked) = affinity.as_ref() {
-            #[cfg(windows)]
-            victory_gpu::title_affinity(asked.mask, asked.group);
             tracing::debug!(
                 mask = format_args!("{:#x}", asked.mask),
                 group = asked.group,
@@ -749,23 +740,60 @@ pub extern "system" fn SetThreadGroupAffinity(
                 "the title pins a thread"
             );
         }
-        #[cfg(windows)]
-        if free && !affinity.is_null() {
-            return if previous.is_null() {
-                1
-            } else {
-                host::GetThreadGroupAffinity(thread, previous)
-            };
+    }
+    aff_host::apply(thread, affinity, previous, free)
+}
+
+#[cfg(windows)]
+mod aff_host {
+    use super::{GroupAffinity, c_void};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetThreadGroupAffinity(
+            thread: *mut c_void,
+            affinity: *const GroupAffinity,
+            previous: *mut GroupAffinity,
+        ) -> i32;
+        fn GetThreadGroupAffinity(thread: *mut c_void, affinity: *mut GroupAffinity) -> i32;
+    }
+
+    pub(super) fn apply(
+        thread: *mut c_void,
+        affinity: *const GroupAffinity,
+        previous: *mut GroupAffinity,
+        free: bool,
+    ) -> i32 {
+        // SAFETY: the title passes its thread handle, requested affinity,
+        // and optional output pointer.
+        unsafe {
+            if let Some(asked) = affinity.as_ref() {
+                victory_gpu::title_affinity(asked.mask, asked.group);
+            }
+            if free && !affinity.is_null() {
+                return if previous.is_null() {
+                    1
+                } else {
+                    GetThreadGroupAffinity(thread, previous)
+                };
+            }
+            SetThreadGroupAffinity(thread, affinity, previous)
         }
-        #[cfg(windows)]
-        {
-            host::SetThreadGroupAffinity(thread, affinity, previous)
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (thread, affinity, previous, free);
-            1
-        }
+    }
+}
+
+#[cfg(not(windows))]
+mod aff_host {
+    use super::{GroupAffinity, c_void};
+
+    pub(super) fn apply(
+        thread: *mut c_void,
+        affinity: *const GroupAffinity,
+        previous: *mut GroupAffinity,
+        free: bool,
+    ) -> i32 {
+        let _ = (thread, affinity, previous, free);
+        1
     }
 }
 

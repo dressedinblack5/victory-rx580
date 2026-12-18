@@ -125,21 +125,36 @@ fn limit(typed: &str, max: u32) -> String {
 }
 
 /// Asks the user in a modal host dialog; `None` if dismissed.
-#[cfg(all(not(test), windows))]
 fn ask(title: &str, description: &str, default: &str, max: u32) -> Option<String> {
-    dialog::ask(title, description, default, max)
+    host::ask(title, description, default, max)
+}
+
+#[cfg(all(not(test), windows))]
+mod host {
+    pub(super) fn ask(title: &str, description: &str, default: &str, max: u32) -> Option<String> {
+        super::dialog::ask(title, description, default, max)
+    }
 }
 
 #[cfg(all(not(test), not(windows)))]
-fn ask(_title: &str, _description: &str, _default: &str, _max: u32) -> Option<String> {
-    None
+mod host {
+    pub(super) fn ask(
+        _title: &str,
+        _description: &str,
+        _default: &str,
+        _max: u32,
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// Tests answer for the user: "typed" for a title starting with "Type",
 /// cancelled otherwise.
 #[cfg(test)]
-fn ask(title: &str, _: &str, default: &str, _: u32) -> Option<String> {
-    title.starts_with("Type").then(|| format!("{default}typed"))
+mod host {
+    pub(super) fn ask(title: &str, _: &str, default: &str, _: u32) -> Option<String> {
+        title.starts_with("Type").then(|| format!("{default}typed"))
+    }
 }
 
 #[cfg(windows)]
