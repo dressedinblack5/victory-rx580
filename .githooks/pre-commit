@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed by `cargo xtask install-hooks` via core.hooksPath=.githooks.
+set -eu
+exec cargo xtask policy --staged
