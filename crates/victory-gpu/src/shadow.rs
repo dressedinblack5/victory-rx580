@@ -8886,7 +8886,10 @@ pub(crate) fn exact(address: u64, len: u64) -> Option<Arc<Shadow>> {
     const SWEEP_STRIDE: u64 = 256;
     /// The largest, and no view the title made on purpose: off its dwords.
     const MOST: u64 = 64 << 20;
-    if len == 0 || len > MOST || !address.is_multiple_of(4) {
+    // A view may start at any byte (ring positions inside the title heap);
+    // the copy is seeded and refreshed by byte range, so no dword
+    // alignment is needed here.
+    if len == 0 || len > MOST {
         return None;
     }
     EXACT_STATS[0].fetch_add(1, Ordering::Relaxed);

@@ -11346,9 +11346,12 @@ impl<'a> Lower<'a> {
             .op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[index, last]);
         self.s.m.tag(index, Tag::Clamp);
         // The bytes the host's twin of this slot begins early by
-        // (`super::shader::VIEW_SHIFTS`), for the handle made of it.
+        // (`super::shader::VIEW_SHIFTS`), for the handle made of it. Only
+        // raw accesses (kind 11) add the shift in `Shader::op`; a constant
+        // buffer read through `cbufferLoadLegacy` does not, and its twin is
+        // the view itself.
         self.twin_shift = None;
-        if super::shader::twin_shift_on() {
+        if super::shader::twin_shift_on() && props.0 & 0xFF == RAW {
             use super::shader::{SLOT_STRIDES, SLOT_STRIDES_COUNT, VIEW_SHIFTS};
             let slot = if super::shader::raw_views() > SLOT_STRIDES_COUNT {
                 let top = self.s.m.i32(SLOT_STRIDES_COUNT - 1);

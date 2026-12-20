@@ -454,6 +454,16 @@ impl Shader {
                         let moved = self.m.select(block, wrapped, off, biased);
                         let mut v = args.to_vec();
                         v[i] = moved;
+                        // The shift can be any byte count (16-bit views at an odd
+                        // element), so a raw access through it is byte-aligned
+                        // (the last argument of rawBufferLoad/Store is the
+                        // alignment promise).
+                        if name.starts_with("rawBufferLoad") || name.starts_with("rawBufferStore") {
+                            let align = self.m.i32(1);
+                            if let Some(last) = v.last_mut() {
+                                *last = align;
+                            }
+                        }
                         shifted = v;
                         &shifted[..]
                     }

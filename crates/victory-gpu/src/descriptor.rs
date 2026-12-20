@@ -10,6 +10,30 @@
 use crate::object::{self, DESCRIPTOR_HEAP, E_INVALIDARG, HRESULT, Iid, Object, Table, This, guid};
 use crate::resource::{Memory, PAGEABLE_IIDS};
 
+/// Whether a buffer view off 16 bytes takes its own `exact` copy so its
+/// raw twin starts at offset 0 instead of failing [`move_raw`] and reading
+/// null. Never for a buffer shaders write (`written`), or the SRV would
+/// miss GPU UAV output. A byte shift (`% 4 != 0`, e.g. a typed view on a
+/// 2-byte element) can never shift descriptor-side either, so it takes the
+/// exact copy by default; dword shifts stay opt-in (`opt_in`).
+fn exact_route(
+    offset: u64,
+    stride: u32,
+    raw: bool,
+    element: u64,
+    unordered: bool,
+    written: bool,
+    has_raw_twins: bool,
+    opt_in: bool,
+) -> bool {
+    !unordered
+        && !written
+        && !offset.is_multiple_of(16)
+        && (stride > 0 || (!raw && element > 0))
+        && has_raw_twins
+        && (opt_in || (!offset.is_multiple_of(4) && stride == 0 && !raw && element > 0))
+}
+
 #[cfg(windows)]
 pub(crate) mod host;
 
@@ -3027,5 +3051,27 @@ mod tests {
         );
         worker.join().unwrap();
         releaser.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod exact_route_tests {
+    use super::exact_route;
+
+    #[test]
+    fn byte_shifted_typed_view_takes_exact_by_default() {
+        // The RX 580 twin case: typed view, 2-byte element, offset % 4 == 2.
+        assert!(exact_route(2, 0, false, 2, false, false, true, false));
+        assert!(exact_route(6, 0, false, 2, false, false, true, false));
+    }
+
+    #[test]
+    fn dword_shift_stays_opt_in_and_written_never_routes() {
+        assert!(!exact_route(4, 0, false, 4, false, false, true, false));
+        assert!(exact_route(4, 0, false, 4, false, false, true, true));
+        assert!(!exact_route(2, 0, false, 2, false, true, true, false));
+        assert!(!exact_route(2, 0, false, 2, true, false, true, false));
+        assert!(!exact_route(0, 0, false, 2, false, false, true, false));
+        assert!(!exact_route(2, 0, true, 0, false, false, true, false));
     }
 }
