@@ -12,7 +12,7 @@ param(
     [string]$Output = '1920x1080',
     [string]$FidelityFxDir = '',
     [switch]$Sound,          # audio decoding is off by default
-    [switch]$SunShadow,      # sun shadows are off by default
+    [switch]$NoSunShadow,    # sun shadows are on by default
     [switch]$KeepQuality,    # no LOD / shadow / effect cuts
     [int]$Fg = 0,            # 2 or 3: frame generation on a second GPU (Intel iGPU); the menu's Frame generation item switches it while running
     [switch]$NoMenu,         # do not start the mod menu (Numpad 0 shows and hides it)
@@ -79,7 +79,7 @@ if (-not $KeepQuality) {
         '0x1a66060=41b90100000090:448b8f8c010000',
         '0x45f48b=9090909090909090:c5fa5f05457ab605'
     )
-    if (-not $SunShadow) {
+    if ($NoSunShadow) {
         $patch += @(
             '0x5705b63=c705cb72dd0200000000:c705cb72dd0204000000',
             '0x97dc50=b90000000083f800:b90400000083f804',
