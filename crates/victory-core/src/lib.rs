@@ -12,3 +12,16 @@ pub mod policy;
 
 pub use config::Config;
 pub use policy::{PolicyError, ensure_outside_repo};
+
+static TITLE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Records the title's folder (the run's `--exe` parent), which is mounted as
+/// the title's `G:` drive.
+pub fn set_title_dir(dir: &std::path::Path) {
+    let _ = TITLE_DIR.set(dir.to_path_buf());
+}
+
+/// The title's folder, once a run has set it.
+pub fn title_dir() -> Option<&'static std::path::Path> {
+    TITLE_DIR.get().map(|p| p.as_path())
+}
