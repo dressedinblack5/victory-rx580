@@ -104,3 +104,17 @@ cargo test -p victory-hle --lib lifecycle
 - GPU hangs possible (driver reset) — save work before playing
 - Mod menu keys: Numpad 0 / top-row 0 / F8 / Insert to toggle
 - Environment variables override `victory.toml`: `VICTORY_GAME_DIR`, `VICTORY_CACHE_DIR`, `VICTORY_AUDIO=off`, `VICTORY_SKIP_FILE`, etc.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (one `CONTEXT.md` + `docs/adr/` at the root). See `docs/agents/domain.md`.
