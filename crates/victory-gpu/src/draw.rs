@@ -1768,7 +1768,7 @@ pub(crate) static HEAP_TEXTURES_FULL: AtomicU64 = AtomicU64::new(0);
 
 /// Frames after a whole upload of a texture picked by index at which its
 /// memory is looked at again, each counted from the look before.
-const RECHECK_FRAMES: [u64; 5] = [4, 12, 40, 120, 400];
+const RECHECK_FRAMES: [u64; 7] = [4, 12, 40, 120, 400, 1200, 4000];
 
 /// Looks at uploaded textures picked by index that found the memory as it
 /// was, and that found it changed (uploaded again), since the start.
@@ -4908,7 +4908,20 @@ impl State {
                             looks + 1,
                             uploaded,
                         ),
-                        None => host.texture_slot_done(index, write, None),
+                        // Past the last scheduled look, keep looking every
+                        // 4000 frames: a texture streamed in late (near-field
+                        // detail arriving minutes after its view) would
+                        // otherwise keep the bytes of its first upload for
+                        // the rest of the run.
+                        None => host.texture_slot_recheck(
+                            index,
+                            write,
+                            frame + 4000,
+                            (at, len),
+                            print,
+                            looks,
+                            uploaded,
+                        ),
                     }
                     continue;
                 }
@@ -5328,7 +5341,7 @@ impl State {
         sampled_kind: ResourceType,
     ) {
         use crate::texture::par::{self, PreOutcome, StageJob};
-        const RECHECK_FRAMES: [u64; 3] = [16, 48, 96];
+        const RECHECK_FRAMES: [u64; 6] = [16, 48, 120, 400, 1200, 4000];
 
         let threads = par::threads();
         let recheck_on = heap_recheck();
@@ -5555,7 +5568,15 @@ impl State {
                                     looks + 1,
                                     uploaded,
                                 ),
-                                None => host.texture_slot_done(index, write, None),
+                                None => host.texture_slot_recheck(
+                                    index,
+                                    write,
+                                    frame + 4000,
+                                    (at, len),
+                                    print,
+                                    looks,
+                                    uploaded,
+                                ),
                             }
                         }
                         PreOutcome::Away { recheck_changed } => {
