@@ -20,7 +20,9 @@ use std::collections::HashMap;
 use std::mem::offset_of;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::object::{self, E_INVALIDARG, HRESULT, Iid, Object, PIPELINE, Table, This, guid};
+use crate::object::{
+    self, E_INVALIDARG, E_NOTIMPL, HRESULT, Iid, Object, PIPELINE, Table, This, guid,
+};
 use crate::resource::PAGEABLE_IIDS;
 
 const PIPELINE_IIDS: [Iid; 4] = [
@@ -115,13 +117,15 @@ pub(crate) fn kept() -> [u64; 7] {
 fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
     let full = blake3::hash(bytes);
     let mut shaders = SHADERS.lock().unwrap_or_else(|e| e.into_inner());
-    shaders
+    let (shared, fresh) = match shaders
         .get_or_insert_with(HashMap::new)
         .entry(*full.as_bytes())
-        .or_insert_with(|| {
+    {
+        std::collections::hash_map::Entry::Occupied(e) => (e.get().clone(), false),
+        std::collections::hash_map::Entry::Vacant(v) => {
             KEPT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             KEPT[1].fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
-            Arc::new(Shader {
+            let shared = Arc::new(Shader {
                 stage,
                 hash: full.to_hex()[..16].to_owned(),
                 container: bytes.to_vec(),
@@ -135,9 +139,127 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                     .flatten(),
                 #[cfg(windows)]
                 translated: OnceLock::new(),
-            })
+            });
+            (v.insert(shared.clone()).clone(), true)
+        }
+    };
+    drop(shaders);
+    #[cfg(windows)]
+    if fresh {
+        index_programs(&shared);
+    }
+    shared
+}
+
+/// How many bytes of a program's code a pipeline-cache slot's code range is
+/// compared by after its first 24 name it: enough to tell two programs with
+/// an alike prologue apart.
+#[cfg(windows)]
+const PROBE: usize = 64;
+
+/// The stage a native program is of, by the name the pipeline's shaders use.
+#[cfg(windows)]
+fn stage_name(stage: victory_shader::HwStage) -> Option<&'static str> {
+    use victory_shader::HwStage;
+    match stage {
+        HwStage::Vs => Some("vertex"),
+        HwStage::Ps => Some("pixel"),
+        HwStage::Ms => Some("mesh"),
+        HwStage::Cs => Some("compute"),
+        _ => None,
+    }
+}
+
+/// A native program of a container seen, by the first 24 bytes of its code.
+#[cfg(windows)]
+struct Candidate {
+    shader: Arc<Shader>,
+    stage: Option<&'static str>,
+    /// Its code's first [`PROBE`] bytes.
+    head: Vec<u8>,
+}
+
+/// The candidate among a prefix's `(stage, code head)` pairs that `stage`
+/// and `probe` best name: one of `stage` first, then the head sharing the
+/// longest run of bytes with `probe`; the first on a tie. A prefix that
+/// names one program only returns it whatever the stage.
+#[cfg(any(windows, test))]
+fn pick_candidate(
+    candidates: &[(Option<&'static str>, &[u8])],
+    stage: &str,
+    probe: &[u8],
+) -> Option<usize> {
+    candidates
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, (s, head))| {
+            let common = head.iter().zip(probe).take_while(|(a, b)| a == b).count();
+            (*s == Some(stage), common, std::cmp::Reverse(*i))
         })
-        .clone()
+        .map(|(i, _)| i)
+}
+
+/// Native programs by the 24-byte prefix of their code: a pipeline-cache
+/// record names its programs by that prefix, the first bytes of the FSSM
+/// code block that the record's code block repeats
+/// (docs/pipeline-cache.md). A list per prefix: two programs can share one,
+/// and the stage and the bytes after the prefix tell them apart.
+#[cfg(windows)]
+static PREFIXES: Mutex<Option<HashMap<[u8; 24], Vec<Candidate>>>> = Mutex::new(None);
+
+/// Files `shared`'s native programs under their code prefixes.
+#[cfg(windows)]
+fn index_programs(shared: &Arc<Shader>) {
+    use victory_shader::{Container, FourCC};
+    let Ok(container) = Container::parse(&shared.container) else {
+        return;
+    };
+    let Some(part) = container
+        .part(FourCC::DXIL)
+        .or(container.part(FourCC::ACCC))
+    else {
+        return;
+    };
+    let Ok(programs) = victory_shader::native_programs(part.data) else {
+        return;
+    };
+    let mut prefixes = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
+    let prefixes = prefixes.get_or_insert_with(HashMap::new);
+    for program in programs {
+        if program.code.len() < 24 {
+            continue;
+        }
+        let mut prefix = [0u8; 24];
+        prefix.copy_from_slice(&program.code[..24]);
+        let stage = stage_name(program.stage);
+        let head = program.code[..program.code.len().min(PROBE)].to_vec();
+        let candidates = prefixes.entry(prefix).or_default();
+        if candidates
+            .iter()
+            .any(|c| Arc::ptr_eq(&c.shader, shared) && c.stage == stage)
+        {
+            continue;
+        }
+        candidates.push(Candidate {
+            shader: shared.clone(),
+            stage,
+            head,
+        });
+    }
+}
+
+/// The container whose native program starts with `prefix`: `stage` and the
+/// code's bytes from `probe` pick among those filed under the prefix.
+#[cfg(windows)]
+fn by_prefix(prefix: &[u8; 24], stage: &str, probe: &[u8]) -> Option<Arc<Shader>> {
+    let prefixes = PREFIXES.lock().unwrap_or_else(|e| e.into_inner());
+    let candidates = prefixes.as_ref()?.get(prefix)?;
+    let heads: Vec<_> = candidates
+        .iter()
+        .map(|c| (c.stage, c.head.as_slice()))
+        .collect();
+    let i = pick_candidate(&heads, stage, probe)?;
+    Some(candidates[i].shader.clone())
 }
 
 /// A translated shader and the console resources its code reads.
@@ -879,6 +1001,302 @@ pub(crate) extern "system" fn create_graphics(
     )
 }
 
+/// A `size`-byte pipeline-cache record at `desc`, if readable.
+#[cfg(windows)]
+fn record(desc: *const u8, size: usize) -> Option<Vec<u8>> {
+    if desc.is_null() {
+        return None;
+    }
+    let mut bytes = vec![0u8; size];
+    crate::host::read_into(desc, &mut bytes).then_some(bytes)
+}
+
+/// The `{pointer, size}` pair at `at` in a record.
+#[cfg(windows)]
+fn range(record: &[u8], at: usize) -> (usize, usize) {
+    let word =
+        |at: usize| u64::from_le_bytes(record[at..at + 8].try_into().expect("8 bytes")) as usize;
+    (word(at), word(at + 8))
+}
+
+/// `size` bytes of the title's memory at `at`, if readable and not absurd.
+#[cfg(windows)]
+fn memory(at: usize, size: usize, cap: usize) -> Option<Vec<u8>> {
+    if at == 0 || size == 0 || size > cap {
+        return None;
+    }
+    let mut bytes = vec![0u8; size];
+    crate::host::read_into(at as *const u8, &mut bytes).then_some(bytes)
+}
+
+/// The container a pipeline-cache slot's program is in: the first 24 bytes
+/// of its code range name it, among the containers the title handed us or
+/// from `shaders.rpf`; the stage and up to [`PROBE`] bytes of its code pick
+/// it when a prefix names more than one program.
+#[cfg(windows)]
+fn cached_shader(at: usize, size: usize, stage: &'static str) -> Option<Arc<Shader>> {
+    if at == 0 || size < 24 {
+        return None;
+    }
+    let mut probe = vec![0u8; size.min(PROBE)];
+    if !crate::host::read_into(at as *const u8, &mut probe) {
+        return None;
+    }
+    let mut prefix = [0u8; 24];
+    prefix.copy_from_slice(&probe[..24]);
+    if let Some(shared) = by_prefix(&prefix, stage, &probe) {
+        return Some(shared);
+    }
+    match archive::container_matching(&prefix, stage, &probe) {
+        Some(bytes) => Some(shader(stage, &bytes)),
+        None => {
+            note_cached_miss(&prefix);
+            None
+        }
+    }
+}
+
+/// Logs the first few pipeline-cache programs that resolve to no container.
+#[cfg(windows)]
+fn note_cached_miss(prefix: &[u8; 24]) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static MISSES: Mutex<Option<std::collections::HashSet<[u8; 24]>>> = Mutex::new(None);
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let fresh = MISSES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(*prefix);
+    if fresh {
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        if n < 8 {
+            let hex: String = prefix.iter().map(|b| format!("{b:02x}")).collect();
+            tracing::warn!(
+                prefix = %hex,
+                "a pipeline-cache program is in no container seen or in shaders.rpf"
+            );
+        }
+    }
+}
+
+/// The stages of a cache record's seven slots: pixel, vertex, mesh, then
+/// three unused ones and a fetch shader PC pipelines have no place for.
+const CACHED_STAGES: [Option<&str>; 7] = [
+    Some("pixel"),
+    Some("vertex"),
+    Some("mesh"),
+    None,
+    None,
+    None,
+    None,
+];
+
+/// The pipeline-cache graphics record: its shaders and the graphics state
+/// its state metadata and 0x0C metadata give.
+#[cfg(windows)]
+fn cached_graphics(
+    desc: *const u8,
+) -> Result<(Vec<Arc<Shader>>, host::GraphicsState), &'static str> {
+    let record = record(desc, 0x108).ok_or("the record is not readable")?;
+    let (state_at, state_size) = range(&record, 0x08);
+    let (layout_at, layout_size) = range(&record, 0x18);
+    let state_meta =
+        memory(state_at, state_size, 64 << 10).ok_or("the state metadata is not readable")?;
+    let layout_meta = if layout_at == 0 || layout_size == 0 {
+        Vec::new()
+    } else {
+        memory(layout_at, layout_size, 1 << 20).ok_or("the layout metadata is not readable")?
+    };
+    let mut vertex = None;
+    let mut pixel = None;
+    let mut mesh = None;
+    for slot in 0..7usize {
+        let (at, size) = range(&record, 0x28 + slot * 0x20);
+        if at == 0 || size == 0 {
+            continue;
+        }
+        let stage = CACHED_STAGES[slot].ok_or("a fetch-shader slot is not supported")?;
+        let shared = cached_shader(at, size, stage)
+            .ok_or("a program is in no container seen or in shaders.rpf")?;
+        match slot {
+            0 => pixel = Some(shared),
+            1 => vertex = Some(shared),
+            2 => mesh = Some(shared),
+            _ => return Err("a slot other than 0, 1 or 2 is used"),
+        }
+    }
+    let mut shaders: Vec<Arc<Shader>> = Vec::new();
+    shaders.extend(vertex);
+    shaders.extend(pixel);
+    shaders.extend(mesh);
+    if shaders.is_empty() {
+        return Err("the record has no shader");
+    }
+    let mut state = host::GraphicsState::default();
+    cached::graphics(&state_meta, &layout_meta, &mut state)
+        .map_err(|_| "the state metadata did not decode")?;
+    Ok((shaders, state))
+}
+
+/// Logs once per slot and reason why a pipeline-cache record was not built.
+#[cfg(windows)]
+fn note_cached_failure(slot: &'static str, why: &'static str) {
+    static SEEN: Mutex<Option<std::collections::HashSet<(&'static str, &'static str)>>> =
+        Mutex::new(None);
+    let fresh = SEEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert((slot, why));
+    if fresh {
+        tracing::warn!(slot, why, "a pipeline-cache record was not built");
+    }
+}
+
+/// Whether pipeline-cache records make real pipelines (`VICTORY_CACHED_PIPELINES=0`:
+/// they fail again, as before the slots were written; an A/B switch).
+fn cached_pipelines_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_CACHED_PIPELINES").is_none_or(|v| v != "0"))
+}
+
+/// Device method 0x1c8: a graphics pipeline from a pipeline-cache record.
+/// The title calls it (title+0x2477578) as `(this, description, interface
+/// id, out)`, asks for `ID3D12PipelineState`, and on success draws with the
+/// object `out` names; on failure it goes without that pipeline, silently.
+/// The 0x108-byte description holds the root signature, the state and
+/// input-layout metadata ranges, and seven slots of `{code, shader
+/// metadata}`; the code points into the title's own copy of the cache
+/// (docs/pipeline-cache.md).
+pub(crate) extern "system" fn create_cached_graphics(
+    _: This,
+    desc: *const u8,
+    iid: *const Iid,
+    out: *mut This,
+) -> HRESULT {
+    #[cfg(windows)]
+    if cached_pipelines_on() {
+        match cached_graphics(desc) {
+            Ok((shaders, state)) => return hand_out(shaders, Some(Box::new(state)), iid, out),
+            Err(why) => note_cached_failure("0x1c8", why),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (desc, iid);
+    if !out.is_null() {
+        // SAFETY: the title's out pointer (a local of its own).
+        unsafe { *out = std::ptr::null() };
+    }
+    E_NOTIMPL
+}
+
+/// Device method 0x218: a compute pipeline from a pipeline-cache record
+/// (0x48 bytes: root signature, state and metadata ranges, the shader slot
+/// at 0x28 of `{code, shader metadata}`).
+pub(crate) extern "system" fn create_cached_compute(
+    _: This,
+    desc: *const u8,
+    iid: *const Iid,
+    out: *mut This,
+) -> HRESULT {
+    #[cfg(windows)]
+    if cached_pipelines_on() {
+        match record(desc, 0x48) {
+            None => note_cached_failure("0x218", "the record is not readable"),
+            Some(record) => {
+                let (at, size) = range(&record, 0x28);
+                match cached_shader(at, size, "compute") {
+                    Some(shader) => return hand_out(vec![shader], None, iid, out),
+                    None => note_cached_failure(
+                        "0x218",
+                        "a program is in no container seen or in shaders.rpf",
+                    ),
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (desc, iid);
+    if !out.is_null() {
+        // SAFETY: the title's out pointer (a local of its own).
+        unsafe { *out = std::ptr::null() };
+    }
+    E_NOTIMPL
+}
+
+/// Reads a plain value from the title's memory at `at`.
+#[cfg(windows)]
+fn read_at<T>(at: usize) -> Option<T> {
+    let mut bytes = vec![0u8; std::mem::size_of::<T>()];
+    if !crate::host::read_into(at as *const u8, &mut bytes) {
+        return None;
+    }
+    // SAFETY: `bytes` holds `size_of::<T>()` readable bytes; the D3D12 descs are plain old data.
+    Some(unsafe { bytes.as_ptr().cast::<T>().read_unaligned() })
+}
+
+/// A pipeline derived from `base` with its state descs replaced by the
+/// override entries (kind then desc: 0 depth-stencil, 1 rasterizer, 2 blend;
+/// 5 is ignored, as the reference does).
+#[cfg(windows)]
+fn derived(
+    base: This,
+    count: u32,
+    entries: *const u8,
+) -> Option<(Vec<Arc<Shader>>, host::GraphicsState)> {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_BLEND_DESC, D3D12_DEPTH_STENCIL_DESC, D3D12_RASTERIZER_DESC,
+    };
+    let p = pipeline(base);
+    let mut state = p.host.graphics.as_deref()?.duplicate();
+    let shaders = p.shaders.clone();
+    if count > 64 || (count > 0 && entries.is_null()) {
+        return None;
+    }
+    for index in 0..count as usize {
+        let entry = entries as usize + index * 0x14C;
+        match read_at::<u32>(entry)? {
+            0 => {
+                state.depth = read_at::<D3D12_DEPTH_STENCIL_DESC>(entry + 4)?;
+                state.depth_bounds = false;
+            }
+            1 => state.rasterizer = read_at::<D3D12_RASTERIZER_DESC>(entry + 4)?,
+            2 => state.blend = read_at::<D3D12_BLEND_DESC>(entry + 4)?,
+            _ => {}
+        }
+    }
+    Some((shaders, state))
+}
+
+/// Device method 0x1b8: a pipeline derived from a cached one with some of its
+/// fixed-function descs replaced. The entries are 0x14C bytes: a u32 kind
+/// (0 depth-stencil, 1 rasterizer, 2 blend), then the desc.
+pub(crate) extern "system" fn derive_pipeline(
+    _: This,
+    base: This,
+    count: u32,
+    entries: *const u8,
+    iid: *const Iid,
+    out: *mut This,
+) -> HRESULT {
+    if base.is_null() {
+        return E_INVALIDARG;
+    }
+    #[cfg(windows)]
+    if cached_pipelines_on()
+        && let Some((shaders, state)) = derived(base, count, entries)
+    {
+        return hand_out(shaders, Some(Box::new(state)), iid, out);
+    }
+    #[cfg(not(windows))]
+    let _ = (iid, count, entries);
+    if !out.is_null() {
+        // SAFETY: the title's out pointer (a local of its own).
+        unsafe { *out = std::ptr::null() };
+    }
+    E_NOTIMPL
+}
+
 /// Device method.
 pub(crate) extern "system" fn create_compute(
     _: This,
@@ -1019,6 +1437,10 @@ static FUNCTIONS: Table<24> = {
 };
 
 #[cfg(windows)]
+mod archive;
+#[cfg(windows)]
+mod cached;
+#[cfg(windows)]
 pub(crate) mod host;
 #[cfg(windows)]
 pub mod known;
@@ -1101,6 +1523,24 @@ mod tests {
 
     use super::*;
     use crate::object::{S_OK, slot};
+
+    #[test]
+    fn a_shared_prefix_picks_by_stage_and_code_head() {
+        let a = b"01234567890123456789abcdAA";
+        let b = b"01234567890123456789abcdBB";
+        let one = [(Some("pixel"), &a[..])];
+        assert_eq!(pick_candidate(&one, "pixel", a), Some(0));
+        let two = [(Some("pixel"), &a[..]), (Some("vertex"), &b[..])];
+        assert_eq!(pick_candidate(&two, "vertex", b), Some(1));
+        assert_eq!(pick_candidate(&two, "vertex", a), Some(1));
+        assert_eq!(pick_candidate(&two, "mesh", b), Some(1));
+        let same = [(Some("vertex"), &a[..]), (Some("vertex"), &b[..])];
+        assert_eq!(pick_candidate(&same, "vertex", b), Some(1));
+        assert_eq!(pick_candidate(&same, "vertex", a), Some(0));
+        assert_eq!(pick_candidate(&same, "vertex", b"zz"), Some(0));
+        let unknown = [(None, &a[..])];
+        assert_eq!(pick_candidate(&unknown, "vertex", b"zz"), Some(0));
+    }
 
     fn shaders(p: This) -> Vec<(&'static str, Vec<u8>)> {
         pipeline(p)

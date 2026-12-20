@@ -244,6 +244,36 @@ impl GraphicsState {
         }
     }
 
+    /// A copy with its input elements' names pointing at its own copies.
+    pub(crate) fn duplicate(&self) -> GraphicsState {
+        let names = self.names.clone();
+        let inputs = self
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(i, e)| D3D12_INPUT_ELEMENT_DESC {
+                SemanticName: names
+                    .get(i)
+                    .map_or(PCSTR(std::ptr::null()), |n| PCSTR(n.as_ptr().cast())),
+                ..*e
+            })
+            .collect();
+        GraphicsState {
+            blend: self.blend,
+            sample_mask: self.sample_mask,
+            rasterizer: self.rasterizer,
+            depth: self.depth,
+            depth_bounds: self.depth_bounds,
+            inputs,
+            names,
+            strip_cut: self.strip_cut,
+            topology: self.topology,
+            targets: self.targets,
+            depth_format: self.depth_format,
+            samples: self.samples,
+        }
+    }
+
     /// Everything the state holds, as text: part of a pipeline's name in
     /// the library and of the key a title pipeline is started early by.
     pub(crate) fn describe(&self) -> String {
@@ -547,11 +577,44 @@ fn sanitize_rasterizer(host: &crate::host::Host, g: &GraphicsState) -> D3D12_RAS
 /// Clears `BlendEnable` on render target slots whose format is not blendable on the host
 /// (e.g., integer RTV formats like `R8_UINT`, which D3D12.X accepts with `MAX` blend ops
 /// while PC D3D12 refuses `CreateGraphicsPipelineState` with `E_INVALIDARG`).
+/// The desktop runtime allows dual-source blend factors (SRC1_*) only
+/// with independent blending off; the console sets them on target 0 with
+/// independent blending on and repeats target 0 on the others.
+fn without_dual_source(mut b: D3D12_BLEND_DESC) -> D3D12_BLEND_DESC {
+    let t = &b.RenderTarget[0];
+    let dual = [t.SrcBlend, t.DestBlend, t.SrcBlendAlpha, t.DestBlendAlpha]
+        .iter()
+        .any(|f| (16..=19).contains(&f.0));
+    if !dual {
+        return b;
+    }
+    let mut clean = D3D12_BLEND_DESC {
+        AlphaToCoverageEnable: b.AlphaToCoverageEnable,
+        IndependentBlendEnable: false.into(),
+        ..Default::default()
+    };
+    for target in &mut clean.RenderTarget {
+        target.BlendEnable = false.into();
+        target.SrcBlend = D3D12_BLEND_ONE;
+        target.DestBlend = D3D12_BLEND_ZERO;
+        target.BlendOp = D3D12_BLEND_OP_ADD;
+        target.SrcBlendAlpha = D3D12_BLEND_ONE;
+        target.DestBlendAlpha = D3D12_BLEND_ZERO;
+        target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        target.LogicOp = D3D12_LOGIC_OP_NOOP;
+        target.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
+    }
+    clean.RenderTarget[0] = t.clone();
+    b = clean;
+    b
+}
+
 fn sanitize_blend_for(
-    mut b: D3D12_BLEND_DESC,
+    b: D3D12_BLEND_DESC,
     num_rtvs: u32,
     blendable: &[bool; 8],
 ) -> (D3D12_BLEND_DESC, bool) {
+    let mut b = without_dual_source(b);
     let count = num_rtvs.min(8) as usize;
     let mut cleared = false;
     let independent = b.IndependentBlendEnable.as_bool();

@@ -110,8 +110,16 @@ fn book() -> Option<&'static Recorder> {
     .as_ref()
 }
 
+// An old book may hold bytes from a removed path; the translator reads only DXBC.
+fn container_ok(raw: &[u8]) -> bool {
+    victory_shader::Container::parse(raw).is_ok()
+}
+
 /// The title created a pipeline.
 pub(super) fn note(key: &str, shaders: &[Arc<Shader>], graphics: Option<&GraphicsState>) {
+    if shaders.is_empty() || shaders.iter().any(|s| !container_ok(&s.container)) {
+        return;
+    }
     let Some(recorder) = book() else { return };
     let mut id = [0u8; 16];
     for (at, b) in id.iter_mut().enumerate() {
@@ -121,7 +129,7 @@ pub(super) fn note(key: &str, shaders: &[Arc<Shader>], graphics: Option<&Graphic
             .unwrap_or(0);
     }
     let mut book = recorder.book.lock().unwrap_or_else(|e| e.into_inner());
-    if shaders.is_empty() || !book.keys.insert(id) {
+    if !book.keys.insert(id) {
         return;
     }
     let mut entry = id.to_vec();
@@ -440,6 +448,9 @@ fn parse_cached(
             let mut raw = vec![0u8; len as usize];
             file.seek(SeekFrom::Start(offset)).ok()?;
             file.read_exact(&mut raw).ok()?;
+            if !container_ok(&raw) {
+                return None;
+            }
             let s = super::shader(stage, &raw);
             cached.insert((stage_idx, hash), s.clone());
             s
@@ -468,10 +479,11 @@ fn parse(
         rest = after;
         let mut hash = [0; 32];
         hash.copy_from_slice(&head[1..]);
-        shaders.push(super::shader(
-            STAGES.get(usize::from(head[0]))?,
-            &read(&hash)?,
-        ));
+        let raw = read(&hash)?;
+        if !container_ok(&raw) {
+            return None;
+        }
+        shaders.push(super::shader(STAGES.get(usize::from(head[0]))?, &raw));
     }
     let (&graphics, rest) = rest.split_first()?;
     let g = match graphics {
@@ -745,5 +757,42 @@ mod tests {
         );
         assert_eq!(seen, [(5, 9, 37, 4)]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_book_entry_that_is_not_a_container_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let id = [7u8; 16];
+        let key: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        let wanted: HashSet<String> = [key].into_iter().collect();
+        let hash = [3u8; 32];
+        let mut entry = id.to_vec();
+        entry.push(1);
+        entry.push(0);
+        entry.extend(hash);
+        entry.push(0);
+        let mut pipelines = (entry.len() as u32).to_le_bytes().to_vec();
+        pipelines.extend(&entry);
+        std::fs::write(dir.join(PIPELINES), &pipelines).unwrap();
+        let shader_record = |data: &[u8]| {
+            let mut bytes = vec![0u8];
+            bytes.extend(hash);
+            bytes.extend((data.len() as u32).to_le_bytes());
+            bytes.extend(data);
+            bytes
+        };
+        let bogus = [0x00, 0xd8, 0x05, 0x40];
+        std::fs::write(dir.join(SHADERS), shader_record(&bogus)).unwrap();
+        assert_eq!(load_used(dir, &wanted, |_, _, _| true), (0, 1));
+        assert!(parse(&entry, &mut |_| Some(bogus.to_vec())).is_none());
+        let mut valid = b"DXBC".to_vec();
+        valid.extend([0u8; 16]);
+        valid.extend([0u8; 4]);
+        valid.extend(32u32.to_le_bytes());
+        valid.extend(0u32.to_le_bytes());
+        std::fs::write(dir.join(SHADERS), shader_record(&valid)).unwrap();
+        assert_eq!(load_used(dir, &wanted, |_, _, _| true), (1, 0));
+        assert!(parse(&entry, &mut |_| Some(valid.clone())).is_some());
     }
 }
